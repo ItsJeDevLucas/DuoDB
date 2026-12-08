@@ -59,6 +59,7 @@ func New(d *db.DB, o Options) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "version": o.Version})
 	})
 	mux.HandleFunc("GET /v1/stats", s.stats)
+	mux.HandleFunc("POST /v1/sql", s.sqlQuery)
 	mux.HandleFunc("GET /v1/kv", s.buckets)
 	mux.HandleFunc("GET /v1/backup", s.backup)
 	mux.HandleFunc("POST /v1/restore", s.restore)

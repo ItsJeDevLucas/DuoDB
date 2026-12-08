@@ -160,7 +160,7 @@ const DEFAULTS = {
   theme: "system", density: "comfortable", fontSize: 14, editorFontSize: 13,
   pageSize: 50, defaultView: "table", maxColumns: 12, numberFormat: "plain", showDates: true,
   autoRefresh: 5, startPage: "overview", confirmDelete: true, indent: 2, sortKeys: false,
-  lastRoute: null, history: {}, saved: {}, importLast: null,
+  lastRoute: null, history: {}, saved: {}, importLast: null, sqlText: "", sqlHistory: [],
 };
 async function loadPrefs() {
   S.prefs = structuredClone(DEFAULTS);
@@ -335,12 +335,13 @@ async function refreshNav() {
   markNav();
 }
 function markNav() {
-  const key = ["overview", "settings", "import"].includes(S.route.type) ? S.route.type : S.route.type + ":" + S.route.name;
+  const key = ["overview", "settings", "import", "sql"].includes(S.route.type) ? S.route.type : S.route.type + ":" + S.route.name;
   document.querySelectorAll(".nav-item").forEach((a) => a.classList.toggle("active", (a.dataset.key || a.dataset.route) === key));
 }
 document.querySelector('[data-route="overview"]').addEventListener("click", (e) => { e.preventDefault(); go({ type: "overview" }); });
 document.querySelector('[data-route="settings"]').addEventListener("click", (e) => { e.preventDefault(); go({ type: "settings" }); });
 document.querySelector('[data-route="import"]').addEventListener("click", (e) => { e.preventDefault(); go({ type: "import" }); });
+document.querySelector('[data-route="sql"]').addEventListener("click", (e) => { e.preventDefault(); go({ type: "sql" }); });
 
 $("addColl").addEventListener("click", async () => {
   const name = await modal({ title: "New collection", text: "The collection is created when you save its first document.", input: "", placeholder: "e.g. players", ok: "Create" });
@@ -383,6 +384,7 @@ function render() {
   if (r.type === "bucket") return renderBucket();
   if (r.type === "settings") return renderSettings();
   if (r.type === "import") return renderImport();
+  if (r.type === "sql") return renderSQL();
 }
 
 // ---------- overview -----------------------------------------------------------
@@ -1289,7 +1291,7 @@ async function loadProfileList() {
 
 async function resetPrefs() {
   if (!(await modal({ title: "Reset settings?", text: "All options go back to their defaults. Saved queries, recent queries and saved connections are kept.", ok: "Reset" }))) return;
-  const keep = { history: S.prefs.history, saved: S.prefs.saved };
+  const keep = { history: S.prefs.history, saved: S.prefs.saved, sqlText: S.prefs.sqlText, sqlHistory: S.prefs.sqlHistory };
   S.prefs = { ...structuredClone(DEFAULTS), ...keep };
   applyPrefs(); savePrefs(); renderSettings();
   toast("Settings reset");
@@ -1327,6 +1329,7 @@ function paletteSource() {
   const st = S.stats || { collections: [], buckets: [] };
   return [
     { label: "Overview", kind: "Page", run: () => go({ type: "overview" }) },
+    { label: "SQL", kind: "Page", run: () => go({ type: "sql" }) },
     ...st.collections.map((c) => ({ label: c.name, kind: `Collection · ${fmtNum(c.count)}`, run: () => go({ type: "coll", name: c.name }) })),
     ...st.buckets.map((b) => ({ label: b.name, kind: `Bucket · ${fmtNum(b.keys)}`, run: () => go({ type: "bucket", name: b.name }) })),
     { label: "New collection", kind: "Action", run: () => $("addColl").click() },
@@ -1379,6 +1382,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (mod && e.key.toLowerCase() === "s" && S.drawer) { e.preventDefault(); S.drawer.save(); }
   if (mod && e.key === "Enter" && S.route.type === "coll" && !S.drawer) { e.preventDefault(); $("qForm")?.requestSubmit(); }
+  if (mod && e.key === "Enter" && S.route.type === "sql" && !S.drawer) { e.preventDefault(); runSQL(); }
   if (mod && e.key.toLowerCase() === "r") { e.preventDefault(); refreshNav().then(render).catch((er) => toast(er.message, "err")); }
 });
 
@@ -1395,6 +1399,125 @@ function scheduleRefresh() {
       if (S.route.type === "overview" && !S.drawer && $("modal").classList.contains("hidden")) renderOverview();
     } catch { /* setOnline(false) already shown */ }
   }, sec * 1000);
+}
+
+// ---------- SQL ---------------------------------------------------------------
+// Runs SQL through POST /v1/sql. Tables are collections, so the results are
+// the same data the Collections pages show.
+const SQLS = { results: null, error: "", ms: 0, running: false };
+function renderSQL() {
+  setHeader(`<span>SQL</span><span class="tag">MySQL-compatible</span>`, [
+    btn("Recent", "history", "ghost", (e) => showSQLHistory(e.currentTarget), "Recent queries"),
+    btn("Run", "play", "primary", () => runSQL(), "Run (Ctrl+Enter)"),
+  ]);
+  const v = $("view");
+  v.innerHTML = `<div class="sql-page">
+    <div class="sql-editor" id="sqlEditor"></div>
+    <div class="sql-status muted small" id="sqlStatus"></div>
+    <div class="sql-results" id="sqlResults"></div>
+  </div>`;
+  const ed = codeEditor(S.prefs.sqlText || "SELECT * FROM users LIMIT 50;");
+  ed.ta.id = "sqlText";
+  ed.ta.placeholder = "SELECT identifier, job FROM users WHERE job = 'police' ORDER BY job_grade DESC";
+  ed.ta.addEventListener("input", () => { S.prefs.sqlText = ed.ta.value; savePrefs(); });
+  $("sqlEditor").append(ed.wrap);
+  renderSQLResults();
+  ed.ta.focus();
+}
+// The statement under the cursor when nothing is selected, else the selection.
+// With more than one statement and no selection, all of them run.
+function sqlToRun() {
+  const ta = $("sqlText");
+  if (!ta) return "";
+  const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+  return sel || ta.value.trim();
+}
+async function runSQL() {
+  const q = sqlToRun();
+  if (!q || SQLS.running) return;
+  SQLS.running = true; SQLS.error = "";
+  $("sqlStatus").innerHTML = svg("loader", "spin") + " Running…";
+  const t0 = performance.now();
+  try {
+    const r = await api("POST", "/sql", { query: q });
+    SQLS.results = r.results;
+  } catch (e) {
+    SQLS.results = null;
+    SQLS.error = e.status === 404 ? "This server has no SQL yet. Update duodb-server to v0.3.0 or newer." : e.message;
+  } finally {
+    SQLS.running = false;
+    SQLS.ms = Math.round(performance.now() - t0);
+  }
+  const hist = (S.prefs.sqlHistory ||= []);
+  const i = hist.indexOf(q);
+  if (i >= 0) hist.splice(i, 1);
+  hist.unshift(q);
+  hist.length = Math.min(hist.length, 30);
+  savePrefs();
+  renderSQLResults();
+  if (!SQLS.error && /^\s*(create|drop|alter|truncate|rename|insert|replace|delete)\b/im.test(q)) refreshNav().catch(() => {});
+}
+function renderSQLResults() {
+  const box = $("sqlResults"), st = $("sqlStatus");
+  if (!box) return;
+  box.replaceChildren();
+  if (SQLS.error) {
+    st.textContent = "";
+    const e = h(`<div class="form-error"></div>`);
+    e.textContent = SQLS.error;
+    box.append(e);
+    return;
+  }
+  if (!SQLS.results) {
+    st.textContent = "Ctrl+Enter runs the query. Select part of the text to run only that.";
+    box.append(emptyState("table", "Run a query", "Tables are your collections: SELECT * FROM users works on the users collection."));
+    return;
+  }
+  st.textContent = `${SQLS.results.length === 1 ? "1 statement" : SQLS.results.length + " statements"} in ${SQLS.ms} ms`;
+  for (const res of SQLS.results) {
+    const card = h(`<div class="sql-result card"></div>`);
+    if (!res.columns) {
+      let msg = `${fmtNum(res.affected)} ${res.affected === 1 ? "row" : "rows"} affected`;
+      if (res.insert_id) msg += ` · insert id ${isBig(res.insert_id) ? bigDigits(res.insert_id) : res.insert_id}`;
+      if (res.info) msg += ` · ${res.info}`;
+      const p = h(`<div class="sql-ok"></div>`);
+      p.textContent = msg;
+      card.append(p);
+      box.append(card);
+      continue;
+    }
+    const rows = res.rows || [];
+    const t = h(`<table><thead><tr>${res.columns.map((c) => `<th title="${esc(c.type)}">${esc(c.name)}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
+    const tb = t.querySelector("tbody");
+    for (const row of rows.slice(0, 2000)) {
+      const tr = h(`<tr>${row.map((v, i) => `<td title="${esc(v === null ? "NULL" : isBig(v) ? bigDigits(v) : String(v))}">${v === null ? `<span class="v-null">NULL</span>` : cell(v, res.columns[i].name)}</td>`).join("")}</tr>`);
+      tr.onclick = () => copyText(row.map((v) => (v === null ? "NULL" : isBig(v) ? bigDigits(v) : String(v))).join("\t"), "row");
+      tb.append(tr);
+    }
+    const wrap = h(`<div class="table-wrap"></div>`);
+    wrap.append(t);
+    const foot = h(`<div class="pager"></div>`);
+    foot.textContent = `${fmtNum(rows.length)} ${rows.length === 1 ? "row" : "rows"}${rows.length > 2000 ? ", first 2,000 shown" : ""} · click a row to copy it`;
+    card.append(wrap, foot);
+    box.append(card);
+  }
+}
+function showSQLHistory(anchor) {
+  const hist = S.prefs.sqlHistory || [];
+  if (!hist.length) return toast("No recent queries yet");
+  showMenu(anchor, (m) => {
+    m.append(h(`<h5>Recent</h5>`));
+    for (const q of hist) {
+      const it = h(`<div class="menu-item">${svg("history")}<span class="q"></span></div>`);
+      it.querySelector(".q").textContent = q.length > 90 ? q.slice(0, 90) + "…" : q;
+      it.onclick = () => {
+        hideMenu();
+        const ta = $("sqlText");
+        ta.value = q; ta.dispatchEvent(new Event("input")); ta.focus();
+      };
+      m.append(it);
+    }
+  });
 }
 
 // ---------- import ------------------------------------------------------------

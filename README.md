@@ -68,7 +68,7 @@ Good to know:
 - Not supported yet: stored procedures, triggers, views, foreign key checks, `WITH` (CTEs), window functions, SSL.
 
 ## Admin panel
-While the server runs, open `http://127.0.0.1:8090/admin/`. It is the same app as `duodb-gui.exe`: browse and edit collections and keys, import, back up and restore.
+While the server runs, open `http://127.0.0.1:8090/admin/`. It is the same app as `duodb-gui.exe`: run SQL, browse and edit collections and keys, import, back up and restore.
 
 When `server.http.auth_token` is set, you log in with that token. The browser gets a session cookie (HttpOnly, SameSite=Strict) and never sees the token. Turn the panel off with `[features] admin_panel = false`.
 
@@ -112,6 +112,7 @@ Turn import off with `[features] import = false`; the server then never connects
 | GET | `/v1/kv/{bucket}?prefix=p` | List keys |
 | GET / PUT / DELETE | `/v1/kv/{bucket}/{key}` | Key-value; PUT body `{"value": "...", "ttl_seconds": 60}` |
 | GET | `/v1/stats` | Counts, storage size, uptime |
+| POST | `/v1/sql` | Run SQL: `{"query": "SELECT * FROM users WHERE job = ?", "args": ["police"]}` |
 | GET | `/v1/backup` | Every document and key as JSON lines |
 | POST | `/v1/restore?mode=merge\|replace` | Load a backup in one transaction |
 | POST | `/v1/import/inspect` | List tables of a MySQL/MariaDB, PostgreSQL or MongoDB source |

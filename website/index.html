@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DuoDB</title>
-<meta name="claude:search" content="Website for DuoDB, an open source database for JSON documents and key-value data that runs as one Windows exe. It shows an import board copying tables from MariaDB, PostgreSQL or MongoDB, screenshots of the web admin panel, code examples and downloads. Styled like a black, white and red railway timetable.">
-<meta name="description" content="DuoDB: a small open source database for JSON documents and key-value data. One exe, a web admin panel, and a one-step import from MariaDB, MySQL, PostgreSQL and MongoDB.">
+<meta name="claude:search" content="Website for DuoDB, an open source database for SQL tables, JSON documents and key-value data that runs as one Windows exe. It shows an import board copying tables from MariaDB, PostgreSQL or MongoDB, screenshots of the web admin panel, code examples and downloads. Styled like a black, white and red railway timetable.">
+<meta name="description" content="DuoDB: a small open source database for SQL tables, JSON documents and key-value data. Speaks the MySQL protocol, so oxmysql and HeidiSQL connect directly. One exe, a web admin panel, and a one-step import from MariaDB, MySQL, PostgreSQL and MongoDB.">
 <link rel="icon" href="favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -137,7 +137,7 @@ th.s{text-align:right}
    <div class="top">
     <div>
     <h1>Documents and key&#8209;value in one small database.</h1>
-    <p class="lede">DuoDB is one exe you start and leave running. Store JSON documents and keys with an expiry time, manage them from a desktop app or your browser, and bring your existing MariaDB, MySQL, PostgreSQL or MongoDB data across in one step. Open source under Apache-2.0.</p>
+    <p class="lede">DuoDB is one exe you start and leave running. Use it as a MySQL replacement for oxmysql and HeidiSQL, store JSON documents and keys with an expiry time, manage them from a desktop app or your browser, and bring your existing MariaDB, MySQL, PostgreSQL or MongoDB data across in one step. Open source under Apache-2.0.</p>
     <div class="ctas">
       <a class="btn main" href="#download">Download for Windows <small>v0.2.0</small></a>
       <a class="btn" href="https://github.com/ItsJeDevLucas/duodb">Source on GitHub</a>
@@ -230,23 +230,19 @@ duodb-server import -prefix esx_ ^
   <div class="wrap split">
     <div>
       <h2>Made with FiveM servers in mind.</h2>
-      <p class="intro">Call DuoDB from any resource with <code>PerformHttpRequest</code>. Large numbers such as Steam IDs stay exact, and the desktop app can copy any document as a Lua table.</p>
-      <p class="intro" style="margin-bottom:0">A MySQL-protocol mode, so oxmysql and HeidiSQL can connect directly, is planned and not in this version yet.</p>
+      <p class="intro">DuoDB speaks the MySQL protocol, so oxmysql connects to it the way it connects to MariaDB. Import your ESX or QBCore database once, point the connection string at DuoDB, and your resources keep working.</p>
+      <p class="intro" style="margin-bottom:0">Large numbers such as Steam IDs stay exact, <code>TINYINT(1)</code> still arrives as a boolean, and HeidiSQL can browse the tables. Prefer HTTP? Every table is also a document collection you can reach with <code>PerformHttpRequest</code>.</p>
     </div>
-    <div class="code"><button class="copy" type="button">Copy</button><pre><span class="cm">-- server.lua</span>
-<span class="k">local</span> DUODB = 'http://127.0.0.1:8090/v1'
-<span class="k">local</span> HEADERS = {
-  ['Content-Type'] = 'application/json',
-  ['Authorization'] = 'Bearer ' .. GetConvar('duodb_token', ''),
-}
+    <div class="code"><button class="copy" type="button">Copy</button><pre><span class="cm"># server.cfg</span>
+set mysql_connection_string "mysql://root@127.0.0.1/es_extended"
 
-<span class="k">local function</span> findPolice(cb)
-  <span class="k">local</span> body = json.encode({ filter = { job = 'police' }, sort = '-job_grade' })
-  PerformHttpRequest(DUODB .. '/collections/users/find', <span class="k">function</span>(status, text)
-    <span class="k">if</span> status ~= 200 <span class="k">then return</span> cb(<span class="k">nil</span>, text) <span class="k">end</span>
-    cb(json.decode(text).docs)
-  <span class="k">end</span>, 'POST', body, HEADERS)
-<span class="k">end</span></pre></div>
+<span class="cm">-- server.lua: plain oxmysql, nothing DuoDB-specific</span>
+<span class="k">local</span> police = MySQL.query.await(
+  'SELECT identifier, job_grade FROM users WHERE job = ?',
+  { 'police' })
+
+MySQL.update.await('UPDATE users SET job_grade = ? WHERE identifier = ?',
+  { 4, xPlayer.identifier })</pre></div>
   </div>
 </section>
 
@@ -257,7 +253,7 @@ duodb-server import -prefix esx_ ^
     <div class="tbl"><table>
       <thead><tr><th>File</th><th>What it is</th><th class="s">Size</th></tr></thead>
       <tbody>
-        <tr><td class="f">duodb-server.exe</td><td>The database, with its HTTP API, admin panel and import. Run it on the machine that keeps the data.</td><td class="s">15 MB</td></tr>
+        <tr><td class="f">duodb-server.exe</td><td>The database, with SQL over the MySQL protocol, its HTTP API, admin panel and import. Run it on the machine that keeps the data.</td><td class="s">16 MB</td></tr>
         <tr><td class="f">duodb-gui.exe</td><td>Desktop app for Windows 10 and 11. Connects to one or more servers and keeps your settings per Windows user.</td><td class="s">7 MB</td></tr>
         <tr><td class="f">duodb.exe</td><td>Command line client with a prompt, for scripts and quick checks.</td><td class="s">6 MB</td></tr>
       </tbody>

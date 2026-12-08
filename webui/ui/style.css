@@ -376,3 +376,13 @@ tbody tr.picked td { background: var(--red-soft); }
 .imp-bar.bad > span { background: var(--ink3); }
 .imp-ok { border-left: 3px solid var(--ink); padding: 10px 12px; background: var(--hover); font-size: 14px; }
 .imp-rows .bar-row { grid-template-columns: minmax(140px, 280px) minmax(0, 1fr) 90px; }
+
+/* SQL page */
+.sql-page { display: flex; flex-direction: column; gap: 12px; padding: 18px 28px; flex: 1; min-height: 0; overflow: auto; }
+.sql-editor { display: flex; height: 190px; min-height: 120px; resize: vertical; overflow: hidden; }
+.sql-editor .code-editor { flex: 1; }
+.sql-results { display: flex; flex-direction: column; gap: 14px; }
+.sql-result { border: 1px solid var(--rule2); flex: none; }
+.sql-result .table-wrap { max-height: 60vh; min-height: 0; }
+.sql-result th:first-child, .sql-result td:first-child { padding-left: 14px; }
+.sql-ok { padding: 12px 14px; font-weight: 600; }

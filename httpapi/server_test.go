@@ -85,3 +85,33 @@ func TestImportSwitch(t *testing.T) {
 		t.Fatalf("bad scheme: got %d %v", code, out)
 	}
 }
+
+func TestSQLEndpoint(t *testing.T) {
+	d, _ := db.OpenMemory()
+	defer d.Close()
+	h := New(d, Options{Version: "test"})
+	do := func(body string) (int, map[string]any) {
+		req := httptest.NewRequest("POST", "/v1/sql", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var out map[string]any
+		dec := json.NewDecoder(rec.Body)
+		dec.UseNumber()
+		_ = dec.Decode(&out)
+		return rec.Code, out
+	}
+	code, out := do(`{"query": "CREATE TABLE t (id BIGINT UNSIGNED PRIMARY KEY, name VARCHAR(20)); INSERT INTO t VALUES (?, ?)", "args": [76561198012345678, "Ann"]}`)
+	if code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	code, out = do(`{"query": "SELECT id, name FROM t"}`)
+	res := out["results"].([]any)[0].(map[string]any)
+	row := res["rows"].([]any)[0].([]any)
+	if code != 200 || row[0] != json.Number("76561198012345678") || row[1] != "Ann" {
+		t.Fatalf("%d %v", code, out)
+	}
+	code, out = do(`{"query": "SELECT * FROM missing"}`)
+	if code != 400 || out["code"] != json.Number("1146") {
+		t.Fatalf("%d %v", code, out)
+	}
+}
