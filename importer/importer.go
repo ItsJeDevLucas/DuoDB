@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ItsJeDevLucas/duodb/db"
+	sqlx "github.com/ItsJeDevLucas/duodb/sql"
 )
 
 // Table describes one source table or collection.
@@ -74,6 +75,15 @@ type Options struct {
 	Replace       bool     // drop each target collection first
 	ParseJSONText bool     // turn text columns that contain JSON objects/arrays into objects
 	BatchSize     int      // rows per transaction, default 1000
+
+	rawBinary bool // binary columns as []byte, set when the table schema is kept
+}
+
+// SchemaSource is a Source that can describe a table as SQL. The import
+// then keeps the table definition (column types, keys, AUTO_INCREMENT), so
+// SQL clients such as oxmysql see the same table they had before.
+type SchemaSource interface {
+	TableSchema(ctx context.Context, table string) (string, error)
 }
 
 // Progress is reported after every batch and at the end of each table.
@@ -140,6 +150,19 @@ func Run(ctx context.Context, d *db.DB, src Source, opts Options, progress func(
 		}
 		p := Progress{Table: t.Name, Collection: coll, Total: t.Rows}
 		progress(p)
+		topts := opts
+		var schema *sqlx.Table
+		if ss, ok := src.(SchemaSource); ok {
+			if ddl, err := ss.TableSchema(ctx, t.Name); err == nil {
+				if st, err := sqlx.ParseCreateTable(ddl); err == nil {
+					schema = st
+					topts.rawBinary = true
+					if err := d.Update(func(tx *db.Tx) error { return sqlx.SaveTable(tx, coll, st) }); err != nil {
+						return sum, fmt.Errorf("%s: %w", t.Name, err)
+					}
+				}
+			}
+		}
 		type row struct {
 			id  string
 			doc db.Document
@@ -163,8 +186,15 @@ func Run(ctx context.Context, d *db.DB, src Source, opts Options, progress func(
 			progress(p)
 			return err
 		}
-		err := src.Read(ctx, t.Name, opts, func(id string, doc db.Document) error {
+		err := src.Read(ctx, t.Name, topts, func(id string, doc db.Document) error {
 			n++
+			if schema != nil {
+				sid, sdoc, err := sqlx.RowDocument(schema, doc)
+				if err != nil {
+					return err
+				}
+				id, doc = sid, sdoc
+			}
 			if id == "" {
 				id = fmt.Sprintf("%s-%d", t.Name, n)
 			}

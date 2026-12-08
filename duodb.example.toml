@@ -8,9 +8,11 @@ sync = "always"               # always | batch | off
 sync_interval_ms = 100        # used when sync = "batch"
 compact_after_bytes = 67108864 # rewrite the log once it passes 64 MiB; 0 disables
 
-[server.mysql]                # SQL over the MySQL protocol (oxmysql, HeidiSQL, any MySQL driver). Coming soon.
-enabled = false
-addr = "127.0.0.1:3307"
+[server.mysql]                # SQL over the MySQL protocol (oxmysql, HeidiSQL, any MySQL driver)
+enabled = true
+addr = "127.0.0.1:3306"       # use 127.0.0.1:3307 if a real MySQL/MariaDB still runs on 3306
+user = "root"
+password = ""                 # empty = any login is accepted; set one before binding to anything but 127.0.0.1
 
 [server.http]                 # documents and key-value over HTTP/JSON
 enabled = true

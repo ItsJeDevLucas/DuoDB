@@ -19,6 +19,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -272,19 +274,53 @@ func (e *Engine) Stats() Stats {
 // Update runs fn in a write transaction. If fn returns nil, all of its writes
 // are committed atomically; otherwise none are.
 func (e *Engine) Update(fn func(tx *Txn) error) error {
+	tx, err := e.Begin()
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// Begin starts a write transaction that stays open until Commit or Rollback.
+// It holds the engine's single write lock the whole time, so other writers
+// wait: keep it short, and always end it.
+func (e *Engine) Begin() (*Txn, error) {
 	e.writeMu.Lock()
-	defer e.writeMu.Unlock()
 	e.mu.RLock()
 	closed := e.closed
 	e.mu.RUnlock()
 	if closed {
-		return ErrClosed
+		e.writeMu.Unlock()
+		return nil, ErrClosed
 	}
-	tx := &Txn{e: e, pending: map[string]*op{}}
-	if err := fn(tx); err != nil {
-		return err
+	return &Txn{e: e, pending: map[string]*op{}}, nil
+}
+
+// ErrTxDone is returned when a transaction is used after Commit or Rollback.
+var ErrTxDone = errors.New("storage: transaction already ended")
+
+// Commit writes the transaction's changes and releases the write lock.
+func (t *Txn) Commit() error {
+	if t.done {
+		return ErrTxDone
 	}
-	return e.commit(tx)
+	t.done = true
+	defer t.e.writeMu.Unlock()
+	return t.e.commit(t)
+}
+
+// Rollback drops the transaction's changes and releases the write lock.
+// Calling it after Commit does nothing.
+func (t *Txn) Rollback() {
+	if t.done {
+		return
+	}
+	t.done = true
+	t.e.writeMu.Unlock()
 }
 
 type opKind byte
@@ -306,6 +342,7 @@ type Txn struct {
 	e       *Engine
 	ops     []*op
 	pending map[string]*op
+	done    bool
 }
 
 // Get reads key, including this transaction's own writes.
@@ -339,6 +376,37 @@ func (t *Txn) ScanKeys(prefix string) []string {
 		return true
 	})
 	return keys
+}
+
+// ScanKeysTx returns the live keys with the given prefix as this transaction
+// sees them: committed keys plus its own puts, minus its own deletes, sorted.
+func (t *Txn) ScanKeysTx(prefix string) []string {
+	keys := t.ScanKeys(prefix)
+	if len(t.pending) == 0 {
+		return keys
+	}
+	now := t.e.opts.Now().UnixNano()
+	seen := make(map[string]bool, len(keys))
+	out := keys[:0]
+	for _, k := range keys {
+		seen[k] = true
+		if o, ok := t.pending[k]; ok && (o.kind == opDel || (o.expires != 0 && o.expires <= now)) {
+			continue
+		}
+		out = append(out, k)
+	}
+	added := false
+	for k, o := range t.pending {
+		if seen[k] || !strings.HasPrefix(k, prefix) || o.kind == opDel || (o.expires != 0 && o.expires <= now) {
+			continue
+		}
+		out = append(out, k)
+		added = true
+	}
+	if added {
+		sort.Strings(out)
+	}
+	return out
 }
 
 // Put stores val at key. A ttl of 0 means the key never expires.

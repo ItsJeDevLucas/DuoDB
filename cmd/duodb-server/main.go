@@ -20,6 +20,7 @@ import (
 	"github.com/ItsJeDevLucas/duodb/config"
 	"github.com/ItsJeDevLucas/duodb/db"
 	"github.com/ItsJeDevLucas/duodb/httpapi"
+	"github.com/ItsJeDevLucas/duodb/mysqlserver"
 	"github.com/ItsJeDevLucas/duodb/storage"
 	"github.com/ItsJeDevLucas/duodb/webui"
 )
@@ -169,11 +170,21 @@ func serve(path string) error {
 	defer d.Close()
 	log.Info("database open", "dir", cfg.Storage.Dir, "in_memory", cfg.Storage.InMemory, "sync", cfg.Storage.Sync)
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	mysqlOn := false
 	if cfg.Server.MySQL.Enabled {
-		log.Warn("server.mysql is enabled, but the MySQL protocol is not implemented yet; ignoring it", "addr", cfg.Server.MySQL.Addr)
+		mysqlOn = startMySQL(ctx, d, cfg, log)
 	}
 	if !cfg.Server.HTTP.Enabled {
-		return errors.New("no API is enabled; turn on server.http")
+		if !mysqlOn {
+			return errors.New("no API is enabled; turn on server.http or server.mysql")
+		}
+		fmt.Print("Press Ctrl+C to stop.\n\n")
+		<-ctx.Done()
+		fmt.Println("DuoDB stopped cleanly.")
+		return nil
 	}
 	if cfg.Server.HTTP.AuthToken == "" {
 		log.Warn("HTTP API has no auth_token; only bind it to 127.0.0.1")
@@ -187,8 +198,6 @@ func serve(path string) error {
 		Handler:           rootHandler(d, cfg),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	log.Info("HTTP API listening", "addr", cfg.Server.HTTP.Addr)
@@ -211,6 +220,36 @@ func serve(path string) error {
 		fmt.Println("DuoDB stopped cleanly.")
 	}
 	return err
+}
+
+// startMySQL starts the MySQL-protocol server. A port that is taken is not
+// fatal: the HTTP API still starts, and the log says how to fix it.
+func startMySQL(ctx context.Context, d *db.DB, cfg config.Config, log *slog.Logger) bool {
+	mc := cfg.Server.MySQL
+	ln, err := net.Listen("tcp", mc.Addr)
+	if err != nil {
+		log.Error("MySQL protocol not started: cannot listen; is MySQL/MariaDB still running on this port? Stop it or change server.mysql.addr in duodb.toml", "addr", mc.Addr, "err", err)
+		return false
+	}
+	if mc.Password == "" {
+		host, _, _ := net.SplitHostPort(mc.Addr)
+		if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+			log.Warn("MySQL protocol has no password and is reachable from other machines; set server.mysql.password", "addr", mc.Addr)
+		}
+	}
+	srv := mysqlserver.New(d, mysqlserver.Config{Addr: mc.Addr, User: mc.User, Password: mc.Password}, log)
+	go func() {
+		if err := srv.Serve(ctx, ln); err != nil {
+			log.Error("MySQL protocol stopped", "err", err)
+		}
+	}()
+	log.Info("MySQL protocol listening", "addr", mc.Addr)
+	user := mc.User
+	if user == "" {
+		user = "root"
+	}
+	fmt.Printf("SQL (oxmysql, HeidiSQL): mysql://%s@%s/duodb\n", user, mc.Addr)
+	return true
 }
 
 // rootHandler serves the API at /v1/ and, when switched on, the admin panel

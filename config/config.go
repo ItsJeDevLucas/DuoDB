@@ -52,6 +52,10 @@ type APIConfig struct {
 	Addr    string `toml:"addr"`
 	// AuthToken, when set, must be sent by clients as "Authorization: Bearer <token>".
 	AuthToken string `toml:"auth_token"`
+	// User and Password are the MySQL login. With no password, any login
+	// is accepted, so then only bind to 127.0.0.1.
+	User     string `toml:"user"`
+	Password string `toml:"password"`
 }
 
 // Features switches optional parts of the HTTP server on or off.
@@ -84,7 +88,7 @@ func Default() Config {
 			CompactAfterBytes: 64 << 20,
 		},
 		Server: Server{
-			MySQL: APIConfig{Enabled: false, Addr: "127.0.0.1:3307"}, // not implemented yet,
+			MySQL: APIConfig{Enabled: true, Addr: "127.0.0.1:3306", User: "root"},
 			HTTP:  APIConfig{Enabled: true, Addr: "127.0.0.1:8090"},
 		},
 		Log:         Log{Level: "info"},
@@ -137,6 +141,8 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) error {
 		cfg.Storage.Sync = SyncMode(v)
 	}
 	str("DUODB_MYSQL_ADDR", &cfg.Server.MySQL.Addr)
+	str("DUODB_MYSQL_USER", &cfg.Server.MySQL.User)
+	str("DUODB_MYSQL_PASSWORD", &cfg.Server.MySQL.Password)
 	str("DUODB_HTTP_ADDR", &cfg.Server.HTTP.Addr)
 	str("DUODB_LOG_LEVEL", &cfg.Log.Level)
 	str("DUODB_HTTP_AUTH_TOKEN", &cfg.Server.HTTP.AuthToken)

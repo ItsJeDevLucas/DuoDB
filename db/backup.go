@@ -40,6 +40,19 @@ func (d *DB) Backup(w io.Writer) (docs, keys int, err error) {
 		return 0, 0, err
 	}
 	var werr error
+	err = d.catalogEntries(func(coll string, meta []byte) bool {
+		if strings.TrimSpace(string(meta)) == "{}" {
+			return true
+		}
+		werr = enc.Encode(BackupLine{Type: "coll", Coll: coll, Doc: meta})
+		return werr == nil
+	})
+	if err == nil {
+		err = werr
+	}
+	if err != nil {
+		return 0, 0, err
+	}
 	err = d.eng.ScanEntries("doc\x00", func(k string, v []byte, _ time.Time) bool {
 		rest := k[len("doc\x00"):]
 		i := strings.IndexByte(rest, 0)
@@ -108,6 +121,11 @@ func (d *DB) Restore(r io.Reader, replace bool) (docs, keys int, err error) {
 				return 0, 0, fmt.Errorf("line %d: document needs coll and doc", n)
 			}
 			lines = append(lines, l)
+		case "coll":
+			if validName(l.Coll) != nil || !json.Valid(l.Doc) {
+				return 0, 0, fmt.Errorf("line %d: collection entry needs coll and metadata", n)
+			}
+			lines = append(lines, l)
 		case "kv":
 			if validName(l.Bucket) != nil || l.Value == nil {
 				return 0, 0, fmt.Errorf("line %d: key needs bucket and value", n)
@@ -132,6 +150,10 @@ func (d *DB) Restore(r io.Reader, replace bool) (docs, keys int, err error) {
 			}
 		}
 		for _, l := range lines {
+			if l.Type == "coll" {
+				tx.st.Put(catalogKey(l.Coll), l.Doc, 0)
+				continue
+			}
 			if l.Type == "doc" {
 				doc, err := decodeDoc(l.Doc)
 				if err != nil {

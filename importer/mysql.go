@@ -101,6 +101,14 @@ func (s *mysqlSource) primaryKey(ctx context.Context, table string) ([]string, e
 	return cols, rows.Err()
 }
 
+// TableSchema returns the CREATE TABLE statement of table, so DuoDB can keep
+// the column types, keys and AUTO_INCREMENT for SQL clients like oxmysql.
+func (s *mysqlSource) TableSchema(ctx context.Context, table string) (string, error) {
+	var name, ddl string
+	err := s.conn.QueryRowContext(ctx, "SHOW CREATE TABLE "+quoteMySQL(table)).Scan(&name, &ddl)
+	return ddl, err
+}
+
 func (s *mysqlSource) Read(ctx context.Context, table string, opts Options, fn func(string, db.Document) error) error {
 	pk, err := s.primaryKey(ctx, table)
 	if err != nil {
@@ -126,7 +134,7 @@ func (s *mysqlSource) Read(ctx context.Context, table string, opts Options, fn f
 		}
 		doc := make(db.Document, len(types))
 		for i, t := range types {
-			doc[t.Name()] = mysqlValue(t.DatabaseTypeName(), raw[i], opts.ParseJSONText)
+			doc[t.Name()] = mysqlValue(t.DatabaseTypeName(), raw[i], opts.ParseJSONText, opts.rawBinary)
 		}
 		var parts []string
 		for _, c := range pk {
@@ -139,7 +147,7 @@ func (s *mysqlSource) Read(ctx context.Context, table string, opts Options, fn f
 	return rows.Err()
 }
 
-func mysqlValue(typ string, b sql.RawBytes, parseJSON bool) any {
+func mysqlValue(typ string, b sql.RawBytes, parseJSON, rawBinary bool) any {
 	if b == nil {
 		return nil
 	}
@@ -164,6 +172,9 @@ func mysqlValue(typ string, b sql.RawBytes, parseJSON bool) any {
 		}
 		return json.Number(fmt.Sprint(n))
 	case "BLOB", "TINYBLOB", "MEDIUMBLOB", "LONGBLOB", "BINARY", "VARBINARY", "GEOMETRY":
+		if rawBinary {
+			return append([]byte(nil), b...)
+		}
 		if utf8.Valid(b) {
 			return maybeJSON(s, parseJSON)
 		}

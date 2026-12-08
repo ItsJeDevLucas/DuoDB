@@ -1,24 +1,26 @@
 <p align="center"><img src="assets/wordmark.png" width="300" alt="DuoDB"></p>
 <h1 align="center">DuoDB</h1>
 <p align="center">A lightweight, open source database for <b>SQL</b> and <b>NoSQL</b> on one store.<br>
-JSON documents, key-value and (soon) SQL, configured with one TOML file.</p>
+SQL tables, JSON documents and key-value, configured with one TOML file.<br>
+Speaks the MySQL protocol, so oxmysql, HeidiSQL and other MySQL clients connect unchanged.</p>
 
 <p align="center">
 <a href="#quick-start">Quick start</a> ·
+<a href="#sql-and-the-mysql-protocol">SQL / FiveM</a> ·
 <a href="#http-api">HTTP API</a> ·
 <a href="#roadmap-to-v1">Roadmap</a> ·
 <a href="https://github.com/ItsJeDevLucas/duodb-client">Desktop client</a>
 </p>
 
-> Early development (0.1.0-dev). The storage core, key-value and document APIs, HTTP API and config work. SQL and the MySQL-protocol server are next.
+> Early development. The storage core, key-value and document APIs, HTTP API, SQL and the MySQL-protocol server work. Data still has to fit in memory, and tables have no secondary indexes yet.
 
 This repository holds the engine and the server. The desktop app (`duodb-gui.exe`) and command-line client (`duodb.exe`) live in [duodb-client](https://github.com/ItsJeDevLucas/duodb-client).
 
 ## Features
 - **One store, two views**: tables, document collections and key-value buckets are key ranges in a single ordered key-value engine, so one transaction can change all of them.
-- **Server**: `duodb-server` serves documents and key-value over HTTP/JSON. MySQL-protocol connections for SQL are planned.
+- **Server**: `duodb-server` serves SQL over the MySQL protocol and documents and key-value over HTTP/JSON.
 - **Embedded**: import the Go package and run the database inside your own program, the way SQLite works.
-- **Clients**: `duodb-gui.exe`, `duodb.exe` and a Go client library. Existing MySQL clients (oxmysql, HeidiSQL, DBeaver) are meant to connect unchanged once the MySQL protocol lands.
+- **Clients**: `duodb-gui.exe`, `duodb.exe` and a Go client library, plus any MySQL client or driver (oxmysql, mysql2, HeidiSQL, DBeaver, the `mysql` command line).
 - **Admin panel** built into the server.
 - **Import** from MySQL, MariaDB, PostgreSQL or MongoDB.
 
@@ -38,6 +40,33 @@ Relative paths in the config (such as `storage.dir = "./data"`) are resolved fro
 
 Only one process can open a data folder at a time. A second server, or an import, on the same folder stops with a clear message instead of corrupting data.
 
+## SQL and the MySQL protocol
+`duodb-server` listens for MySQL connections on `127.0.0.1:3306` by default (`[server.mysql]` in `duodb.toml`). A table is a collection, a row is a document, and a column is a field, so the same data is visible through SQL, the document API and the admin panel.
+
+**FiveM (oxmysql):** stop MySQL/MariaDB, start DuoDB, and point oxmysql at it:
+
+```cfg
+set mysql_connection_string "mysql://root@127.0.0.1:3306/es_extended?charset=utf8mb4"
+```
+
+The database name can be anything; DuoDB has one namespace. With `server.mysql.password` empty any login is accepted, so keep the address on 127.0.0.1 or set a password. If MySQL must keep running on 3306, use `addr = "127.0.0.1:3307"` and put that port in the connection string.
+
+**Moving an existing ESX/QBCore database:** import it (see [Import](#import)). For MySQL and MariaDB the import keeps each table's definition (column types, primary and unique keys, defaults, `AUTO_INCREMENT`), so resources see the same tables as before.
+
+What works:
+- `CREATE TABLE [IF NOT EXISTS]`, `ALTER TABLE` (add, drop, modify, change and rename columns; primary and unique keys), `DROP TABLE`, `TRUNCATE`, `CREATE TABLE ... LIKE`
+- `INSERT` (multi-row, `SET`, `SELECT`, `IGNORE`, `ON DUPLICATE KEY UPDATE`), `REPLACE`, `UPDATE` and `DELETE` with `ORDER BY`/`LIMIT`
+- `SELECT` with joins (inner, left, right, cross), subqueries, derived tables, `GROUP BY`/`HAVING`, aggregates, `DISTINCT`, `UNION`, `ORDER BY`, `LIMIT`
+- About 150 MySQL functions: string, number, date (`NOW`, `DATE_FORMAT`, `DATE_ADD`, `UNIX_TIMESTAMP`, ...) and JSON (`JSON_EXTRACT`, `->>`, `JSON_SET`, ...)
+- Transactions (`BEGIN`/`COMMIT`/`ROLLBACK`), prepared statements, multiple statements, `LAST_INSERT_ID()`, MySQL error codes (1062 duplicate entry, 1146 no such table, ...)
+- `SHOW TABLES/COLUMNS/CREATE TABLE/INDEX/TABLE STATUS/VARIABLES/PROCESSLIST` and `information_schema` for tools like HeidiSQL
+
+Good to know:
+- Text comparisons ignore case, like MySQL's default `utf8mb4_general_ci`. Text primary keys do too: `'ABC'` and `'abc'` are the same key.
+- Lookups by primary key are direct. Other `WHERE` clauses read the whole table, which is fine for thousands of rows; secondary indexes are on the roadmap.
+- One transaction writes at a time. A transaction that gets no statement for 60 seconds is rolled back, so a client that forgets `COMMIT` cannot block the server.
+- Not supported yet: stored procedures, triggers, views, foreign key checks, `WITH` (CTEs), window functions, SSL.
+
 ## Admin panel
 While the server runs, open `http://127.0.0.1:8090/admin/`. It is the same app as `duodb-gui.exe`: browse and edit collections and keys, import, back up and restore.
 
@@ -47,6 +76,7 @@ When `server.http.auth_token` is set, you log in with that token. The browser ge
 Every table (or Mongo collection) becomes a DuoDB collection and every row a document.
 
 - The primary key becomes `_id`. Composite keys are joined with `:`; tables without one get `table-1`, `table-2`, ...
+- From MySQL and MariaDB the table definition is kept too, for SQL clients. Text keys are then stored in lower case, the way MySQL compares them.
 - Text columns holding JSON objects or arrays, like ESX `accounts` and `inventory`, become real objects unless you turn that off.
 - Big integers stay exact.
 - Running an import again overwrites documents with the same `_id`.
@@ -125,9 +155,9 @@ duodb-server config defaults
 - [x] Import from MySQL/MariaDB, PostgreSQL and MongoDB
 - [x] Web admin panel
 - [ ] Paged on-disk B+tree (data no longer has to fit in memory) and MVCC snapshots
-- [ ] SQL: CREATE/DROP TABLE, INSERT, UPDATE, DELETE, SELECT with WHERE, ORDER BY, LIMIT, joins, aggregates
+- [x] SQL: CREATE/ALTER/DROP TABLE, INSERT, UPDATE, DELETE, SELECT with WHERE, ORDER BY, LIMIT, joins, aggregates, transactions
 - [ ] Secondary indexes for tables and JSON paths
-- [ ] MySQL wire protocol server, tested against oxmysql and an ESX schema
+- [x] MySQL wire protocol server, tested with mysql2 the way oxmysql uses it and an ESX schema
 
 ## Development
 
