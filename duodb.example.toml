@@ -1,0 +1,29 @@
+# DuoDB example configuration. Every key is optional; these are the defaults.
+# Environment variables (DUODB_STORAGE_DIR, DUODB_MYSQL_ADDR, ...) override this file.
+
+[storage]
+dir = "./data"
+in_memory = false             # true = nothing written to disk
+sync = "always"               # always | batch | off
+sync_interval_ms = 100        # used when sync = "batch"
+compact_after_bytes = 67108864 # rewrite the log once it passes 64 MiB; 0 disables
+
+[server.mysql]                # SQL over the MySQL protocol (oxmysql, HeidiSQL, any MySQL driver). Coming soon.
+enabled = false
+addr = "127.0.0.1:3307"
+
+[server.http]                 # documents and key-value over HTTP/JSON
+enabled = true
+addr = "127.0.0.1:8090"
+auth_token = ""               # set this before binding to anything but 127.0.0.1
+
+[features]
+admin_panel = true            # web admin panel at http://<server.http.addr>/admin
+import = true                 # allow importing from MySQL/MariaDB, PostgreSQL, MongoDB over the API
+
+[log]
+level = "info"                # debug | info | warn | error
+
+# Per-collection overrides
+# [collections.sessions]
+# default_ttl_seconds = 3600

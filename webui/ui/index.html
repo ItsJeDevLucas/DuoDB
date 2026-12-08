@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DuoDB</title>
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Connect screen -->
+<div id="connectScreen" class="connect-screen hidden">
+  <div class="connect-side">
+    <img src="logo.png" class="logo-img" alt="" width="56" height="56">
+    <div class="word">Duo<span>DB</span></div>
+    <p>Documents, key-value and soon SQL, in one small database you run yourself.</p>
+  </div>
+  <form id="connectForm" class="connect-card">
+    <h1 id="connectTitle">Connect to a server</h1>
+    <label id="cHostLabel">Server address
+      <input id="cHost" placeholder="http://127.0.0.1:8090" spellcheck="false" autocomplete="off">
+    </label>
+    <label>Auth token
+      <input id="cToken" type="password" autocomplete="off" placeholder="Leave empty if the server has none">
+    </label>
+    <div id="cError" class="form-error hidden"></div>
+    <div id="cProfiles" class="c-profiles hidden"></div>
+    <button type="submit" class="btn primary lg" id="cSubmit">Connect</button>
+    <p class="muted small" id="connectHint">Start <code>duodb-server.exe</code> first. Its window shows the address to use.</p>
+  </form>
+</div>
+
+<!-- App -->
+<div id="app" class="app hidden">
+  <aside class="sidebar">
+    <div class="brand"><span class="wordmark">Duo<b>DB</b></span><span id="appVersion" class="ver"></span></div>
+    <button class="palette-btn" id="openPalette"><i data-icon="search"></i><span>Jump to…</span><kbd>Ctrl+K</kbd></button>
+
+    <nav class="nav">
+      <a class="nav-item" data-route="overview" href="#"><i data-icon="grid"></i>Overview</a>
+      <a class="nav-item" data-route="import" id="importNav" href="#"><i data-icon="import"></i>Import</a>
+      <a class="nav-item" data-route="settings" href="#"><i data-icon="gear"></i>Settings</a>
+    </nav>
+
+    <div class="nav-section">
+      <div class="nav-head"><span>Collections</span><button class="icon-btn" id="addColl" title="New collection"><i data-icon="plus"></i></button></div>
+      <div id="collNav" class="nav-list"></div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-head"><span>Key-Value</span><button class="icon-btn" id="addBucket" title="New bucket"><i data-icon="plus"></i></button></div>
+      <div id="bucketNav" class="nav-list"></div>
+    </div>
+
+    <div class="conn-card">
+      <span class="dot on" id="connDot"></span>
+      <div class="conn-text"><div id="connHost" class="mono small"></div><div id="connVer" class="muted small"></div></div>
+      <button class="icon-btn" id="openSettings" title="Settings"><i data-icon="gear"></i></button>
+      <button class="icon-btn" id="changeConn" title="Change server"><i data-icon="plug"></i></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="crumbs" id="crumbs"></div>
+      <div class="top-actions" id="topActions"></div>
+    </header>
+    <div id="view" class="view"></div>
+  </main>
+
+  <!-- Drawer editor -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="drawer" class="drawer">
+    <div class="drawer-head">
+      <div>
+        <div id="drawerKicker" class="kicker"></div>
+        <div class="drawer-title"><span id="drawerTitle" class="mono"></span>
+          <button class="icon-btn" id="copyId" title="Copy"><i data-icon="copy"></i></button></div>
+      </div>
+      <button class="icon-btn" id="drawerClose" title="Close (Esc)"><i data-icon="x"></i></button>
+    </div>
+    <div id="drawerBody" class="drawer-body"></div>
+    <div class="drawer-foot">
+      <span id="jsonState" class="json-state"></span>
+      <div class="spacer"></div>
+      <button class="btn ghost" id="drawerExtra"></button>
+      <button class="btn danger-ghost" id="drawerDelete"><i data-icon="trash"></i>Delete</button>
+      <button class="btn primary" id="drawerSave">Save <kbd>Ctrl+S</kbd></button>
+    </div>
+  </aside>
+</div>
+
+<!-- Modal -->
+<div id="modal" class="modal-backdrop hidden">
+  <form class="modal" id="modalForm">
+    <h3 id="modalTitle"></h3>
+    <p id="modalText" class="muted"></p>
+    <input id="modalInput" class="hidden" spellcheck="false" autocomplete="off">
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="modalCancel">Cancel</button>
+      <button type="button" class="btn" id="modalAlt"></button>
+      <button type="submit" class="btn primary" id="modalOk">OK</button>
+    </div>
+  </form>
+</div>
+
+<div id="palette" class="modal-backdrop palette-backdrop hidden">
+  <div class="palette">
+    <input id="paletteInput" placeholder="Go to a collection, bucket or action" spellcheck="false" autocomplete="off">
+    <div id="paletteList" class="palette-list"></div>
+  </div>
+</div>
+
+<div id="menu" class="menu hidden"></div>
+
+<div id="toasts" class="toasts"></div>
+<input type="file" id="importFile" accept=".json,.ndjson,.jsonl,application/json" class="hidden">
+<input type="file" id="restoreFile" accept=".jsonl,.ndjson,.json" class="hidden">
+<script src="app.js"></script>
+</body>
+</html>

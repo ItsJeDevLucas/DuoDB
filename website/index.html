@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DuoDB</title>
+<meta name="claude:search" content="Website for DuoDB, an open source database for JSON documents and key-value data that runs as one Windows exe. It shows an import board copying tables from MariaDB, PostgreSQL or MongoDB, screenshots of the web admin panel, code examples and downloads. Styled like a black, white and red railway timetable.">
+<meta name="description" content="DuoDB: a small open source database for JSON documents and key-value data. One exe, a web admin panel, and a one-step import from MariaDB, MySQL, PostgreSQL and MongoDB.">
+<link rel="icon" href="favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE  a product site with the calm of a printed railway timetable
+   IDEA   the departure board: tables leave MariaDB, PostgreSQL and MongoDB and arrive as collections
+   PICTURE the import board in the hero, rows filling as they arrive, then real screenshots
+   COLOUR black hero band, white page, signal red only for DB and what is moving
+   TYPE   Archivo (wide for headlines) + JetBrains Mono for code and figures
+   LAYOUT title across the top of the black band, the board full width beneath; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f0f0f);--ink:light-dark(#111111,#f1f1ef);--ink2:light-dark(#5c5c5c,#a3a3a0);--rule:light-dark(#e3e3e0,#2a2a2a);--soft:light-dark(#f3f3f1,#181818);--red:light-dark(#e4002b,#ff3b4e);--sans:"Archivo",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 var(--sans);overflow-x:clip}
+a{color:inherit}
+img{max-width:100%;display:block}
+code,pre{font-family:var(--mono)}
+code{font-size:.9em;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding-block:clamp(40px,6vw,88px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.dark{background:#111;color:#f1f1ef;--ink2:#a9a9a5;--rule:#2a2a2a;--soft:#1b1b1b;--red:#ff2a4a;--bg:#111;--ink:#f1f1ef}
+.word{font-weight:900;font-stretch:125%;letter-spacing:-.03em}
+.word b{color:var(--red);font-weight:900}
+/* nav */
+.nav{display:flex;align-items:center;gap:28px;flex-wrap:wrap;padding:18px max(5vw,16px);background:#111;color:#f1f1ef;position:sticky;top:0;z-index:5;border-bottom:1px solid #222}
+.nav .word{font-size:24px;text-decoration:none;color:#f1f1ef}
+.nav .word b{color:#ff2a4a}
+.nav nav{display:flex;gap:22px;flex-wrap:wrap;margin-left:auto}
+.nav nav a{text-decoration:none;color:#a9a9a5;font-weight:600;font-size:15px}
+.nav nav a:hover,.nav nav a:focus-visible{color:#fff}
+/* hero */
+.hero{padding-top:clamp(36px,5vw,72px)}
+h1{font:900 clamp(38px,6vw,76px)/1.0 var(--sans);font-stretch:118%;letter-spacing:-.035em;margin:0 0 20px;max-width:15ch;text-wrap:balance}
+.lede{font-size:clamp(17px,1.6vw,20px);max-width:60ch;color:var(--ink2);margin:0 0 28px}
+.ctas{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:clamp(32px,4vw,56px)}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:46px;padding:0 20px;border:1.5px solid currentColor;border-radius:2px;font:700 16px var(--sans);text-decoration:none;cursor:pointer;background:transparent;color:inherit}
+.btn.main{background:#f1f1ef;color:#111;border-color:#f1f1ef}
+.btn.main:hover,.btn.main:focus-visible{background:var(--red);border-color:var(--red);color:#fff}
+.btn:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.btn small{font-weight:500;opacity:.7}
+/* departure board */
+.board{border-top:6px solid #f1f1ef}
+.bhead,.brow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.7fr) 34px minmax(0,1.4fr) minmax(0,2fr) 9ch;gap:16px;align-items:center}
+.bhead{padding:14px 0;font-size:14px;color:#a9a9a5;font-weight:600;border-bottom:1px solid #2a2a2a}
+.bhead span:nth-child(6),.brow .n{text-align:right}
+.brow{padding:13px 0;border-bottom:1px solid #2a2a2a;font-size:clamp(15px,1.4vw,18px)}
+.brow .t{font-family:var(--mono);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .from{color:#a9a9a5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow .arr{color:#ff2a4a;font-weight:900}
+.brow .c{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .bar{height:12px;background:#222}
+.brow .bar i{display:block;height:100%;width:var(--w);background:#f1f1ef;animation:fill 1.6s cubic-bezier(.2,.7,.2,1) both;animation-delay:var(--d)}
+.brow.live .bar i{background:#ff2a4a}
+.brow .n{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+@keyframes fill{from{width:0}}
+.bfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:14px;font-size:14px;color:#a9a9a5}
+.bfoot b{color:#f1f1ef}
+/* hero figures, beside the title */
+.top{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:clamp(28px,5vw,80px);align-items:start}
+.figs{border-top:1px solid #2a2a2a;margin-top:12px}
+.fig{padding:16px 0 14px;border-bottom:1px solid #2a2a2a}
+.fig .v{font:900 clamp(26px,2.6vw,36px)/1 var(--sans);font-stretch:118%;letter-spacing:-.03em;white-space:nowrap}
+.fig .v b{color:var(--red)}
+.fig p{margin:6px 0 0;color:#a9a9a5;font-size:15px}
+/* sections */
+h2{font:900 clamp(30px,3.6vw,46px)/1.05 var(--sans);font-stretch:116%;letter-spacing:-.025em;margin:0 0 14px;text-wrap:balance;max-width:22ch}
+h3{font:800 21px/1.2 var(--sans);font-stretch:110%;margin:0 0 8px}
+.intro{color:var(--ink2);max-width:62ch;margin:0 0 32px;font-size:17px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:2px solid var(--ink)}
+.three>div{padding:24px 24px 8px 0}
+.three>div+div{padding-left:24px;border-left:1px solid var(--rule)}
+.three p{margin:0 0 16px;color:var(--ink2)}
+.code{position:relative;background:var(--soft);border-left:3px solid var(--ink)}
+.code pre{margin:0;padding:40px 18px 16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+.code .copy{position:absolute;top:8px;right:8px;min-height:32px;padding:0 10px;font:600 13px var(--sans);border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:2px;cursor:pointer}
+.code .copy:hover,.code .copy:focus-visible{border-color:var(--ink)}
+.k{color:var(--red)}
+.cm{color:var(--ink2)}
+.split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,56px);align-items:start}
+.steps{list-style:none;margin:0 0 28px;padding:0;counter-reset:s}
+.steps li{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px;padding:16px 0;border-top:1px solid var(--rule)}
+.steps li::before{counter-increment:s;content:counter(s);font:900 40px/0.9 var(--sans);font-stretch:125%;color:var(--red)}
+.steps p{margin:0;color:var(--ink2)}
+.shot{border:1px solid var(--rule);box-shadow:0 1px 0 var(--rule)}
+.cap{font-size:14px;color:var(--ink2);margin-top:10px}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:28px}
+.notes div{border-top:2px solid var(--ink);padding-top:14px}
+.notes p{margin:0;color:var(--ink2)}
+.tbl{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15.5px}
+th{text-align:left;font-weight:700;padding:10px 12px 10px 0;border-bottom:2px solid var(--ink);font-size:14px}
+td{padding:14px 12px 14px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+td.f{font-family:var(--mono);font-weight:600;white-space:nowrap}
+td.s{white-space:nowrap;font-family:var(--mono);color:var(--ink2);text-align:right}
+th.s{text-align:right}
+.dl{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}
+.dl .btn.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dl .btn.main:hover{background:var(--red);border-color:var(--red);color:#fff}
+.foot{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between;align-items:flex-end}
+.foot .word{font-size:clamp(48px,8vw,104px);line-height:.9}
+.foot ul{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:15px}
+.foot li a{color:#a9a9a5;text-decoration:none}
+.foot li a:hover{color:#fff}
+.small{font-size:14px;color:#a9a9a5;margin-top:28px}
+@media(max-width:900px){.split{grid-template-columns:minmax(0,1fr)}.three,.notes{grid-template-columns:minmax(0,1fr)}.three>div,.three>div+div{padding:22px 0 4px;border-left:0;border-top:1px solid var(--rule)}.three>div:first-child{border-top:0}.top{grid-template-columns:minmax(0,1fr)}.figs{margin:0 0 40px}}
+@media(max-width:720px){.bhead{display:none}.brow{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}.brow .from,.brow .arr{display:none}.brow .c{grid-column:1;grid-row:2;color:#a9a9a5;font-size:14px}.brow .bar{grid-column:1/-1;grid-row:3}.brow .n{grid-column:2;grid-row:1}.nav nav{gap:16px;margin-left:0;width:100%;flex-wrap:nowrap;overflow-x:auto}.nav nav a{flex:none}}
+@media(max-width:600px){table{font-size:13.5px}.nav{position:static}}
+@media(prefers-reduced-motion:reduce){.brow .bar i{animation:none}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <a class="word" href="#top">Duo<b>DB</b></a>
+  <nav aria-label="Sections">
+    <a href="#store">What it stores</a>
+    <a href="#import">Import</a>
+    <a href="#admin">Admin panel</a>
+    <a href="#fivem">FiveM</a>
+    <a href="#download">Download</a>
+    <a href="https://github.com/ItsJeDevLucas/duodb">GitHub</a>
+  </nav>
+</header>
+
+<section class="band dark hero" id="top">
+  <div class="wrap">
+   <div class="top">
+    <div>
+    <h1>Documents and key&#8209;value in one small database.</h1>
+    <p class="lede">DuoDB is one exe you start and leave running. Store JSON documents and keys with an expiry time, manage them from a desktop app or your browser, and bring your existing MariaDB, MySQL, PostgreSQL or MongoDB data across in one step. Open source under Apache-2.0.</p>
+    <div class="ctas">
+      <a class="btn main" href="#download">Download for Windows <small>v0.2.0</small></a>
+      <a class="btn" href="https://github.com/ItsJeDevLucas/duodb">Source on GitHub</a>
+    </div>
+    </div>
+    <div class="figs">
+      <div class="fig"><div class="v">1 <b>exe</b></div><p>The server. No installer, no runtime, no service to set up.</p></div>
+      <div class="fig"><div class="v">0.8 s</div><p>to import 200,000 MariaDB rows, measured on our test machine.</p></div>
+      <div class="fig"><div class="v">3</div><p>import sources: MariaDB or MySQL, PostgreSQL and MongoDB.</p></div>
+      <div class="fig"><div class="v">64-bit</div><p>integers kept exact, so Steam and Discord IDs never get rounded.</p></div>
+    </div>
+   </div>
+
+    <div class="board" role="img" aria-label="Example import board: four tables from a MariaDB database es_extended copied into DuoDB collections">
+      <div class="bhead"><span>Table</span><span>From</span><span></span><span>Collection</span><span>Copied</span><span>Rows</span></div>
+      <div id="rows"></div>
+      <div class="bfoot"><span>Example import of an ESX server database, <b>es_extended</b> on MariaDB 11</span><span id="total"></span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="store">
+  <div class="wrap">
+    <h2>Two kinds of data, one place to keep them.</h2>
+    <p class="intro">Every write goes to an append-only log before it is confirmed, so a crash or power cut loses nothing that was saved. Everything is reachable over a small HTTP API with an optional token.</p>
+    <div class="three">
+      <div>
+        <h3>Documents</h3>
+        <p>JSON objects in collections, like players or vehicles. Filter with <code>$gt</code>, <code>$in</code>, <code>$exists</code> and dotted paths, sort, and page through results.</p>
+        <div class="code"><button class="copy" type="button">Copy</button><pre>POST /v1/collections/users/find
+{ <span class="k">"filter"</span>: { "job": "police",
+    "accounts.bank": { "$gte": 5000 } },
+  <span class="k">"sort"</span>: "-job_grade", <span class="k">"limit"</span>: 20 }</pre></div>
+      </div>
+      <div>
+        <h3>Key-value</h3>
+        <p>Short values in buckets for sessions, cooldowns and flags. Give a key a lifetime and it removes itself when the time is up.</p>
+        <div class="code"><button class="copy" type="button">Copy</button><pre>PUT /v1/kv/cooldowns/robbery:fleeca
+{ <span class="k">"value"</span>: "1",
+  <span class="k">"ttl_seconds"</span>: 900 }</pre></div>
+      </div>
+      <div>
+        <h3>Backups</h3>
+        <p>One click or one request downloads every document and key as a JSON lines file. Restore it later to merge, or to replace everything.</p>
+        <div class="code"><button class="copy" type="button">Copy</button><pre>GET  /v1/backup
+POST /v1/restore?mode=replace</pre></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="import" style="background:var(--soft)">
+  <div class="wrap split">
+    <div>
+      <h2>Move your whole database in one go.</h2>
+      <p class="intro">Point DuoDB at the database you use now. It reads every table and writes it as a collection, while you watch the rows arrive.</p>
+      <ol class="steps">
+        <li><div><h3>Pick the source</h3><p>MariaDB, MySQL, PostgreSQL or MongoDB, with host, user and database, or paste a connection URL.</p></div></li>
+        <li><div><h3>Choose tables</h3><p>See every table with its row count and the collection it becomes. Add a prefix, and decide whether existing collections are emptied first.</p></div></li>
+        <li><div><h3>Copy</h3><p>The primary key becomes the <code>_id</code>. Text columns holding JSON, like ESX <code>accounts</code> and <code>inventory</code>, become real objects.</p></div></li>
+      </ol>
+      <div class="code"><button class="copy" type="button">Copy</button><pre><span class="cm">rem Or from the command line, with the server stopped:</span>
+duodb-server import -prefix esx_ ^
+  mariadb://root:pass@127.0.0.1:3306/es_extended</pre></div>
+    </div>
+    <figure style="margin:0">
+      <img class="shot" src="import.webp" width="1148" height="734" alt="The import screen of the DuoDB admin panel, listing four MariaDB tables with row counts and the collection names they become" loading="lazy">
+      <figcaption class="cap">The import screen, the same in the desktop app and the admin panel.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="admin">
+  <div class="wrap">
+    <h2>An admin panel in your browser.</h2>
+    <p class="intro">The server serves its own admin panel at <code>/admin</code>. Log in with the server's token and browse collections, edit documents, manage keys, import and take backups from any computer. Prefer a window of its own? <code>duodb-gui.exe</code> is the same app on your desktop, with saved connections.</p>
+    <figure style="margin:0">
+      <img class="shot" src="admin.webp" width="1280" height="800" alt="The DuoDB admin panel overview: 200,012 documents in seven collections, two key-value buckets, and a list of collections with bars for their size" loading="lazy">
+      <figcaption class="cap">Overview after importing an ESX database and a PostgreSQL database.</figcaption>
+    </figure>
+    <div class="notes">
+      <div><h3>Token login</h3><p>The token never reaches the browser. The panel uses a session cookie that other sites cannot use.</p></div>
+      <div><h3>Your settings</h3><p>Theme, density, page size, number format and saved queries are kept per browser, or per Windows user in the desktop app.</p></div>
+      <div><h3>Off when you want</h3><p>Set <code>admin_panel = false</code> or <code>import = false</code> in <code>duodb.toml</code> to switch either off.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="fivem" style="background:var(--soft)">
+  <div class="wrap split">
+    <div>
+      <h2>Made with FiveM servers in mind.</h2>
+      <p class="intro">Call DuoDB from any resource with <code>PerformHttpRequest</code>. Large numbers such as Steam IDs stay exact, and the desktop app can copy any document as a Lua table.</p>
+      <p class="intro" style="margin-bottom:0">A MySQL-protocol mode, so oxmysql and HeidiSQL can connect directly, is planned and not in this version yet.</p>
+    </div>
+    <div class="code"><button class="copy" type="button">Copy</button><pre><span class="cm">-- server.lua</span>
+<span class="k">local</span> DUODB = 'http://127.0.0.1:8090/v1'
+<span class="k">local</span> HEADERS = {
+  ['Content-Type'] = 'application/json',
+  ['Authorization'] = 'Bearer ' .. GetConvar('duodb_token', ''),
+}
+
+<span class="k">local function</span> findPolice(cb)
+  <span class="k">local</span> body = json.encode({ filter = { job = 'police' }, sort = '-job_grade' })
+  PerformHttpRequest(DUODB .. '/collections/users/find', <span class="k">function</span>(status, text)
+    <span class="k">if</span> status ~= 200 <span class="k">then return</span> cb(<span class="k">nil</span>, text) <span class="k">end</span>
+    cb(json.decode(text).docs)
+  <span class="k">end</span>, 'POST', body, HEADERS)
+<span class="k">end</span></pre></div>
+  </div>
+</section>
+
+<section class="band" id="download">
+  <div class="wrap">
+    <h2>Download</h2>
+    <p class="intro">Start <code>duodb-server.exe</code>, then open <code>http://127.0.0.1:8090/admin</code> or <code>duodb-gui.exe</code>. Put a <code>duodb.toml</code> next to the server to change the port, data folder or token.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>File</th><th>What it is</th><th class="s">Size</th></tr></thead>
+      <tbody>
+        <tr><td class="f">duodb-server.exe</td><td>The database, with its HTTP API, admin panel and import. Run it on the machine that keeps the data.</td><td class="s">15 MB</td></tr>
+        <tr><td class="f">duodb-gui.exe</td><td>Desktop app for Windows 10 and 11. Connects to one or more servers and keeps your settings per Windows user.</td><td class="s">7 MB</td></tr>
+        <tr><td class="f">duodb.exe</td><td>Command line client with a prompt, for scripts and quick checks.</td><td class="s">6 MB</td></tr>
+      </tbody>
+    </table></div>
+    <div class="code" style="margin-top:28px"><button class="copy" type="button">Copy</button><pre><span class="cm"># duodb.toml, every key is optional</span>
+[storage]
+dir = "./data"
+sync = "always"          <span class="cm"># always | batch | off</span>
+
+[server.http]
+addr = "127.0.0.1:8090"
+auth_token = "change-me" <span class="cm"># set this before you open the port to others</span>
+
+[features]
+admin_panel = true
+import = true</pre></div>
+    <div class="dl">
+      <a class="btn main" href="https://github.com/ItsJeDevLucas/duodb/releases/latest">Server on GitHub Releases</a>
+      <a class="btn" href="https://github.com/ItsJeDevLucas/duodb-client/releases/latest">Desktop app and CLI</a>
+    </div>
+  </div>
+</section>
+
+<footer class="band dark">
+  <div class="wrap foot">
+    <div class="word">Duo<b>DB</b></div>
+    <ul>
+      <li><a href="https://github.com/ItsJeDevLucas/duodb">Server source</a></li>
+      <li><a href="https://github.com/ItsJeDevLucas/duodb-client">Client source</a></li>
+      <li><a href="https://github.com/ItsJeDevLucas/duodb/issues">Report a problem</a></li>
+    </ul>
+  </div>
+  <div class="wrap small">Open source under the Apache License 2.0. Archivo typeface under the SIL Open Font License.</div>
+</footer>
+
+<script>
+{
+  const rows = [
+    { t: "users", c: "esx_users", n: 18342 },
+    { t: "owned_vehicles", c: "esx_owned_vehicles", n: 41207 },
+    { t: "user_licenses", c: "esx_user_licenses", n: 9765 },
+    { t: "billing", c: "esx_billing", n: 27430, live: 0.62 },
+  ];
+  const fmt = (n) => n.toLocaleString("en-US");
+  const box = document.getElementById("rows");
+  let copied = 0, all = 0;
+  rows.forEach((r, i) => {
+    const done = r.live ? Math.round(r.n * r.live) : r.n;
+    copied += done; all += r.n;
+    const el = document.createElement("div");
+    el.className = "brow" + (r.live ? " live" : "");
+    el.innerHTML = '<span class="t"></span><span class="from">MariaDB</span><span class="arr">→</span><span class="c"></span><span class="bar"><i></i></span><span class="n"></span>';
+    el.querySelector(".t").textContent = r.t;
+    el.querySelector(".c").textContent = r.c;
+    el.querySelector(".n").textContent = fmt(done);
+    const bar = el.querySelector("i");
+    bar.style.setProperty("--w", (done / r.n * 100).toFixed(1) + "%");
+    bar.style.setProperty("--d", (i * 0.18) + "s");
+    box.append(el);
+  });
+  document.getElementById("total").textContent = fmt(copied) + " of " + fmt(all) + " rows copied";
+
+  for (const b of document.querySelectorAll(".code .copy")) {
+    b.addEventListener("click", async () => {
+      const text = b.parentElement.querySelector("pre").innerText;
+      try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
+      catch { b.textContent = "Select and copy"; }
+      setTimeout(() => { b.textContent = "Copy"; }, 1600);
+    });
+  }
+}
+</script>
+</body>
+</html>

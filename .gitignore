@@ -1,0 +1,10 @@
+/data/
+/duodb
+*.test
+/duodb-server
+/duodb-server.exe
+/dist/
+
+# built binaries and editor backups
+*.exe
+*.exe~
