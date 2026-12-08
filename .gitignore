@@ -4,6 +4,7 @@
 /duodb-server
 /duodb-server.exe
 /dist/
+scripts/
 
 # built binaries and editor backups
 *.exe
