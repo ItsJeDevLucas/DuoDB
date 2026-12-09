@@ -6,7 +6,8 @@ dir = "./data"
 in_memory = false             # true = nothing written to disk
 sync = "always"               # always | batch | off
 sync_interval_ms = 100        # used when sync = "batch"
-compact_after_bytes = 67108864 # rewrite the log once it passes 64 MiB; 0 disables
+compact_after_bytes = 67108864 # move the log into data.db once it passes 64 MiB
+cache_mb = 64                 # memory for cached pages of data.db; the data itself can be much bigger
 
 [server.mysql]                # SQL over the MySQL protocol (oxmysql, HeidiSQL, any MySQL driver)
 enabled = true
@@ -29,3 +30,5 @@ level = "info"                # debug | info | warn | error
 # Per-collection overrides
 # [collections.sessions]
 # default_ttl_seconds = 3600
+# [collections.players]
+# indexes = ["citizenid", "job.name"]   # fields to index; nested fields use dots

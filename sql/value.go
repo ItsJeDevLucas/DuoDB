@@ -52,7 +52,7 @@ func truthy(v Value) (bool, bool) {
 	return false, false
 }
 
-// parseNumPrefix reads the leading number of s like MySQL does ("12abc" is 12).
+// parseNumPrefix reads the leading number of s like MySQL does ("12abc" is 12)
 func parseNumPrefix(s string) (float64, bool) {
 	s = strings.TrimSpace(s)
 	end := 0
@@ -186,8 +186,8 @@ func formatFloat(f float64) string {
 	return strconv.FormatFloat(f, 'g', -1, 64)
 }
 
-// compareValues orders two non-NULL values like MySQL with a
-// case-insensitive collation: numbers numerically, strings without case.
+// compareValues orders two non-NULL values like MySQL with a case-insensitive
+// collation: numbers numerically, strings without case
 func compareValues(a, b Value) int {
 	_, aStr := a.(string)
 	_, bStr := b.(string)
@@ -200,7 +200,7 @@ func compareValues(a, b Value) int {
 	if aStr && bStr {
 		return compareText(a.(string), b.(string))
 	}
-	// Exact integer compare keeps 64-bit IDs (Steam, Discord) exact.
+	// exact integer compare keeps 64-bit IDs (Steam, Discord) exact
 	if ai, ok := a.(int64); ok {
 		switch bx := b.(type) {
 		case int64:
@@ -223,7 +223,7 @@ func compareValues(a, b Value) int {
 			return cmpUint(au, uint64(bx))
 		}
 	}
-	// A string compared with a whole number: compare exactly when the string is an integer.
+	// a string compared with a whole number: compare exactly when the string is an integer
 	if aStr && isInteger(b) {
 		if n, ok := parseIntExact(a.(string)); ok {
 			return compareValues(n, b)
@@ -293,8 +293,8 @@ func cmpUint(a, b uint64) int {
 	return 0
 }
 
-// compareText compares like utf8mb4_general_ci: case-insensitive, and
-// trailing spaces do not count.
+// compareText compares like utf8mb4_general_ci: case-insensitive, and trailing
+// spaces do not count
 func compareText(a, b string) int {
 	a = strings.TrimRight(a, " ")
 	b = strings.TrimRight(b, " ")
@@ -305,10 +305,10 @@ func compareText(a, b string) int {
 	return strings.Compare(la, lb)
 }
 
-// ---- documents <-> rows --------------------------------------------------------
+// documents <-> rows
 
-// fromDoc turns a document field into a SQL value for column c (c may be nil
-// or untyped for plain collections).
+// fromDoc turns a document field into a SQL value for column c (c may be nil or
+// untyped for plain collections)
 func fromDoc(v any, c *Column) Value {
 	if v == nil {
 		return nil
@@ -403,9 +403,9 @@ func toDec(v Value, scale int) Value {
 	return Dec(r.FloatString(scale))
 }
 
-// coerceWrite converts a value to the column's type before it is stored, the
-// way MySQL does on INSERT and UPDATE. It reports an error for values that
-// cannot fit, like text in an INT column.
+// coerceWrite converts a value to the column's type before it is stored, the way
+// MySQL does on INSERT and UPDATE. It reports an error for values that cannot
+// fit, like text in an INT column
 func coerceWrite(v Value, c *Column) (Value, error) {
 	if v == nil {
 		return nil, nil
@@ -473,8 +473,8 @@ func coerceWrite(v Value, c *Column) (Value, error) {
 	return v, nil
 }
 
-// normDateTime accepts "2026-01-02 03:04:05", "2026-01-02T03:04:05.123Z",
-// unix numbers and dates, and returns MySQL's DATETIME text.
+// normDateTime accepts "2026-01-02 03:04:05", "2026-01-02T03:04:05.123Z", unix
+// numbers and dates, and returns MySQL's DATETIME text
 func normDateTime(s string) string {
 	s = strings.TrimSpace(s)
 	for _, layout := range []string{dateTimeFmt, "2006-01-02 15:04:05.999999", time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02T15:04:05.999999", "2006-01-02"} {
@@ -507,8 +507,8 @@ func toDoc(v Value, c *Column) any {
 	case []byte:
 		return base64.StdEncoding.EncodeToString(x)
 	case string:
-		// Text that holds a JSON object or array is stored as a real object,
-		// the same as the importer does, so the document API sees structure.
+		// text that holds a JSON object or array is stored as a real object, the
+		// same as the importer does, so the document API sees structure
 		if c == nil || c.Type == "" || c.isText() {
 			if obj, ok := maybeJSON(x); ok {
 				return obj

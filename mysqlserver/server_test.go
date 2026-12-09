@@ -231,13 +231,18 @@ func TestTransactionLockAndTimeout(t *testing.T) {
 	if _, err := a.ExecContext(ctx, "INSERT INTO t VALUES (3)"); err != nil {
 		t.Fatal(err)
 	}
+	// readers use a snapshot: no waiting, and no uncommitted rows
 	start := time.Now()
 	var n int
 	if err := b.QueryRowContext(ctx, "SELECT COUNT(*) FROM t").Scan(&n); err != nil || n != 2 {
-		t.Fatalf("after timeout: %d %v", n, err)
+		t.Fatalf("read during transaction: %d %v", n, err)
 	}
-	if time.Since(start) < 150*time.Millisecond {
-		t.Fatal("reader did not wait")
+	if time.Since(start) > 100*time.Millisecond {
+		t.Fatal("reader waited for the writer")
+	}
+	time.Sleep(450 * time.Millisecond)
+	if err := b.QueryRowContext(ctx, "SELECT COUNT(*) FROM t").Scan(&n); err != nil || n != 2 {
+		t.Fatalf("after timeout: %d %v", n, err)
 	}
 	_, err := a.ExecContext(ctx, "INSERT INTO t VALUES (4)")
 	if me, ok := err.(*mysql.MySQLError); !ok || me.Number != 1205 {

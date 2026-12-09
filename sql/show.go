@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// vcols makes column definitions for virtual tables: "NAME" is text,
-// "NAME:i" a number.
+// vcols makes column definitions for virtual tables: "NAME" is text, "NAME:i" a
+// number
 func vcols(specs ...string) []Column {
 	out := make([]Column, len(specs))
 	for i, s := range specs {
@@ -84,6 +84,11 @@ func columnKey(t *Table, c *Column) string {
 			return "MUL"
 		}
 	}
+	for _, ix := range t.Indexes {
+		if strings.EqualFold(ix.Cols[0], c.Name) {
+			return "MUL"
+		}
+	}
 	return ""
 }
 
@@ -155,6 +160,9 @@ func CreateTableSQL(t *Table) string {
 	}
 	for _, u := range t.Uniques {
 		lines = append(lines, "  UNIQUE KEY "+quoteIdent(u[0])+" ("+identList(u)+")")
+	}
+	for _, ix := range t.Indexes {
+		lines = append(lines, "  KEY "+quoteIdent(ix.Name)+" ("+identList(ix.Cols)+")")
 	}
 	b.WriteString(strings.Join(lines, ",\n"))
 	b.WriteString("\n) ENGINE=InnoDB")
@@ -275,6 +283,9 @@ func (r *run) show(n *Show) (*Result, error) {
 		for _, u := range t.Uniques {
 			add(u[0], true, u)
 		}
+		for _, ix := range t.Indexes {
+			add(ix.Name, false, ix.Cols)
+		}
 		res = resultOf(vcols("Table", "Non_unique:i", "Key_name", "Seq_in_index:i", "Column_name", "Collation", "Cardinality:i", "Sub_part:i", "Packed", "Null", "Index_type", "Comment", "Index_comment", "Visible"), rows)
 	case "TABLE STATUS":
 		tables, err := r.tableList()
@@ -374,7 +385,7 @@ func processRows() [][]Value {
 }
 
 // systemTable builds information_schema (and empty mysql.*,
-// performance_schema.*) tables that tools like HeidiSQL query.
+// performance_schema.*) tables that tools like HeidiSQL query
 func (s *Session) systemTable(r *run, name, schema string) (*Table, error) {
 	t := &Table{Name: name, virtual: true}
 	dbn := s.dbName()
@@ -438,16 +449,19 @@ func (s *Session) systemTable(r *run, name, schema string) (*Table, error) {
 			return nil, err
 		}
 		for _, tb := range tables {
-			add := func(name string, keys []string) {
+			add := func(name string, nonUnique int64, keys []string) {
 				for i, k := range keys {
-					t.virt = append(t.virt, []Value{"def", dbn, tb.Name, int64(0), dbn, name, int64(i + 1), k, "A", nil, nil, nil, "", "BTREE", "", "", "YES"})
+					t.virt = append(t.virt, []Value{"def", dbn, tb.Name, nonUnique, dbn, name, int64(i + 1), k, "A", nil, nil, nil, "", "BTREE", "", "", "YES"})
 				}
 			}
 			if len(tb.PK) > 0 && !tb.inferred {
-				add("PRIMARY", tb.PK)
+				add("PRIMARY", 0, tb.PK)
 			}
 			for _, u := range tb.Uniques {
-				add(u[0], u)
+				add(u[0], 0, u)
+			}
+			for _, ix := range tb.Indexes {
+				add(ix.Name, 1, ix.Cols)
 			}
 		}
 	case "key_column_usage":

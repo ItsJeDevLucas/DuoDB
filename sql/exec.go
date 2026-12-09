@@ -142,7 +142,7 @@ func (s *Session) dbName() string {
 	return s.DB
 }
 
-// ---- running statements ------------------------------------------------------
+// running statements
 
 // run is the state of one statement.
 type run struct {
@@ -256,9 +256,19 @@ func (s *Session) ExecPrepared(p *Prepared, args []Value) ([]*Result, error) {
 
 func ok() *Result { return &Result{} }
 
+func readOnly(st Stmt) bool {
+	switch st.(type) {
+	case *Select:
+		return true
+	case *Show:
+		return true
+	}
+	return false
+}
+
 func isDDL(st Stmt) bool {
 	switch st.(type) {
-	case *CreateTable, *DropTable, *Truncate, *AlterTable, *CreateDatabase, *DropDatabase:
+	case *CreateTable, *DropTable, *Truncate, *AlterTable, *CreateDatabase, *DropDatabase, *CreateIndex, *DropIndex:
 		return true
 	}
 	return false
@@ -290,7 +300,7 @@ func (s *Session) execOne(st Stmt, args []Value) (*Result, error) {
 		return nil, sqlErr(1105, "HY000", "DROP DATABASE is not supported by DuoDB; drop the tables instead")
 	}
 	if isDDL(st) && s.tx != nil {
-		// MySQL commits an open transaction before DDL.
+		// MySQL commits an open transaction before DDL
 		if err := s.commitLocked(); err != nil {
 			return nil, err
 		}
@@ -304,7 +314,13 @@ func (s *Session) execOne(st Stmt, args []Value) (*Result, error) {
 	own := tx == nil
 	if own {
 		var err error
-		if tx, err = s.store.Begin(); err != nil {
+		// reads outside a transaction use a snapshot and do not wait for writers
+		if readOnly(st) {
+			tx, err = s.store.BeginRead()
+		} else {
+			tx, err = s.store.Begin()
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -315,7 +331,7 @@ func (s *Session) execOne(st Stmt, args []Value) (*Result, error) {
 			tx.Rollback()
 			return nil, err
 		}
-		if _, isSel := st.(*Select); isSel {
+		if tx.ReadOnly() {
 			tx.Rollback()
 		} else if err := tx.Commit(); err != nil {
 			return nil, err
@@ -346,6 +362,10 @@ func (r *run) exec(st Stmt) (*Result, error) {
 		return r.truncate(n)
 	case *AlterTable:
 		return r.alterTable(n)
+	case *CreateIndex:
+		return r.createIndex(n)
+	case *DropIndex:
+		return r.dropIndex(n)
 	case *Show:
 		return r.show(n)
 	case *SetStmt:
@@ -354,7 +374,7 @@ func (r *run) exec(st Stmt) (*Result, error) {
 	return nil, sqlErr(1235, "42000", "This version of DuoDB doesn't yet support this statement")
 }
 
-// ---- transactions ------------------------------------------------------------
+// transactions
 
 func (s *Session) beginLocked() error {
 	tx, err := s.store.Begin()
@@ -418,7 +438,7 @@ func (s *Session) autocommitOff() bool {
 	return !b
 }
 
-// ---- variables -----------------------------------------------------------------
+// variables
 
 func (s *Session) variable(name string) Value {
 	if strings.HasPrefix(name, "@") {
@@ -557,8 +577,8 @@ func (r *run) set(n *SetStmt) (*Result, error) {
 		if name == "autocommit" {
 			if b, _ := truthy(v); b && r.sess.tx != nil && r.sess.autocommitOff() {
 				r.sess.vars[name] = int64(1)
-				// committing here is not possible while r.tx is in use by
-				// this run; it is the session tx, so commit after.
+				// committing here is not possible while r.tx is in use by this
+				// run; it is the session tx, so commit after
 				defer func() { _ = r.sess.commitLocked() }()
 				continue
 			}

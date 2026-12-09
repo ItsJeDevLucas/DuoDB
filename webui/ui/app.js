@@ -410,7 +410,7 @@ function renderOverview() {
         <div class="fact"><span>Server</span><b class="live">Running · v${esc(S.version)}</b></div>
         <div class="fact"><span>Address</span><b class="mono">${esc(S.host.replace(/^https?:\/\//, ""))}</b></div>
         <div class="fact"><span>Up for</span><b>${fmtUptime(S.uptime)}</b></div>
-        <div class="fact"><span>Storage on disk</span><b>${st.in_memory ? "In memory only" : fmtBytes(st.log_bytes)}</b></div>
+        <div class="fact"><span>Storage on disk</span><b>${st.in_memory ? "In memory only" : fmtBytes((st.data_bytes || 0) + st.log_bytes)}</b></div>
       </div>
     </div>
     <div class="cols2">
@@ -454,13 +454,14 @@ function renderCollection() {
   $("crumbs").children[2].textContent = name;
   const v = $("view");
   v.innerHTML = `
-    <div class="subtabs" id="subtabs"><button data-t="docs">Documents</button><button data-t="schema">Schema</button></div>
+    <div class="subtabs" id="subtabs"><button data-t="docs">Documents</button><button data-t="schema">Schema</button><button data-t="indexes">Indexes</button></div>
     <div id="collBody" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>`;
   document.querySelectorAll("#subtabs button").forEach((b) => {
     b.classList.toggle("on", b.dataset.t === C.tab);
     b.onclick = () => { C.tab = b.dataset.t; renderCollection(); };
   });
   if (C.tab === "schema") return renderSchema();
+  if (C.tab === "indexes") return renderIndexes();
   $("collBody").innerHTML = `
     <form class="querybar" id="qForm">
       <div class="field filter">${svg("search")}<input id="qFilter" spellcheck="false" autocomplete="off" placeholder='{"job.grade": {"$gte": 2}}'></div>
@@ -752,6 +753,41 @@ async function renderSchema() {
     }
     body.replaceChildren(wrap);
   } catch (e) { body.replaceChildren(emptyState("alert", "Could not analyse", e.message)); }
+}
+
+async function renderIndexes() {
+  const name = S.route.name, body = $("collBody");
+  body.innerHTML = `<div class="empty">${svg("loader", "spin")}</div>`;
+  try {
+    const r = await api("GET", `/collections/${enc(name)}/indexes`);
+    if (S.route.name !== name || S.coll.tab !== "indexes") return;
+    const wrap = h(`<div class="table-wrap schema"><div class="note" style="display:flex;align-items:center;justify-content:space-between;gap:16px"><span>An index makes filters on its fields fast: only the matching documents are read. SQL keys (KEY, UNIQUE) show up here too; change those with SQL.</span><button class="btn primary" id="ixNew">${svg("plus")}New index</button></div><table><thead><tr><th>Name</th><th>Fields</th><th>Kind</th><th></th></tr></thead><tbody></tbody></table></div>`);
+    const tb = wrap.querySelector("tbody");
+    if (!r.indexes.length) tb.append(h(`<tr><td colspan="4" class="muted">No indexes yet. Filters on this collection read every document.</td></tr>`));
+    for (const ix of r.indexes) {
+      const kind = ix.source === "sql" ? "SQL key" : ix.unique ? "unique" : "index";
+      const tr = h(`<tr><td class="path"></td><td><div class="types"></div></td><td><span class="type">${kind}</span></td><td style="text-align:right"></td></tr>`);
+      tr.children[0].textContent = ix.source === "sql" ? ix.name.replace(/^(key|unique):/, "") : ix.name;
+      for (const f of ix.fields) { const t = h(`<span class="type"></span>`); t.textContent = f; tr.children[1].querySelector(".types").append(t); }
+      if (ix.source !== "sql") {
+        tr.children[3].append(btn("Drop", "trash", "danger-ghost", async () => {
+          if (!(await modal({ title: `Drop index ${ix.name}?`, text: "Filters keep working, they only get slower on big collections.", ok: "Drop", danger: true }))) return;
+          try { await api("DELETE", `/collections/${enc(name)}/indexes/${enc(ix.name)}`); toast("Index dropped"); renderIndexes(); } catch (e) { toast(e.message, "err"); }
+        }));
+      }
+      tb.append(tr);
+    }
+    body.replaceChildren(wrap);
+    $("ixNew").onclick = async () => {
+      const v = await modal({ title: "New index", text: "Field path, or several separated by commas for a compound index. Nested fields use dots, like <code>job.name</code>.", input: "", placeholder: "citizenid", ok: "Create index", alt: "Create unique index" });
+      if (!v) return;
+      let fields = v, unique = false;
+      if (v === "alt") { unique = true; fields = $("modalInput").value.trim(); }
+      const list = fields.split(",").map((f) => f.trim()).filter(Boolean);
+      if (!list.length) return;
+      try { await api("POST", `/collections/${enc(name)}/indexes`, { fields: list, unique }); toast("Index created"); renderIndexes(); } catch (e) { toast(e.message, "err"); }
+    };
+  } catch (e) { body.replaceChildren(emptyState("alert", "Could not load indexes", e.message)); }
 }
 
 // ---------- backup -----------------------------------------------------------------------
@@ -1443,7 +1479,7 @@ async function runSQL() {
     SQLS.results = r.results;
   } catch (e) {
     SQLS.results = null;
-    SQLS.error = e.status === 404 ? "This server has no SQL yet. Update duodb-server to v0.3.0 or newer." : e.message;
+    SQLS.error = e.status === 404 ? "This server has no SQL yet. Update duodb-server to v0.3.1 or newer." : e.message;
   } finally {
     SQLS.running = false;
     SQLS.ms = Math.round(performance.now() - t0);

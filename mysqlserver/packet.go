@@ -67,7 +67,7 @@ func (c *pconn) writePacket(p []byte) error {
 
 func (c *pconn) flush() error { return c.w.Flush() }
 
-// ---- encoding helpers ---------------------------------------------------------
+// encoding helpers
 
 func appendLenEncInt(b []byte, n uint64) []byte {
 	switch {

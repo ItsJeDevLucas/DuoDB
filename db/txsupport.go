@@ -16,6 +16,32 @@ func (d *DB) Begin() (*Tx, error) {
 	return &Tx{db: d, st: st}, nil
 }
 
+// BeginRead starts a read-only transaction on a snapshot of the data. It does
+// not wait for writers and writers do not wait for it. End it with Rollback.
+func (d *DB) BeginRead() (*Tx, error) {
+	st, err := d.eng.BeginRead()
+	if err != nil {
+		return nil, err
+	}
+	return &Tx{db: d, st: st}, nil
+}
+
+// View runs fn in a read-only transaction.
+func (d *DB) View(fn func(tx *Tx) error) error {
+	tx, err := d.BeginRead()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.st.Err()
+}
+
+// ReadOnly reports whether tx came from BeginRead.
+func (tx *Tx) ReadOnly() bool { return tx.st.ReadOnly() }
+
 // Commit saves a transaction started with Begin.
 func (tx *Tx) Commit() error { return tx.st.Commit() }
 
@@ -26,20 +52,19 @@ func (tx *Tx) Rollback() { tx.st.Rollback() }
 // in _id order, until fn returns false.
 func (tx *Tx) ScanDocs(coll string, fn func(id string, doc Document) bool) error {
 	p := docPrefix(coll)
-	for _, k := range tx.st.ScanKeysTx(p) {
-		b, ok := tx.st.Get(k)
-		if !ok {
-			continue
-		}
+	var derr error
+	tx.st.Scan(p, func(k string, b []byte) bool {
 		doc, err := decodeDoc(b)
 		if err != nil {
-			return err
+			derr = err
+			return false
 		}
-		if !fn(k[len(p):], doc) {
-			return nil
-		}
+		return fn(k[len(p):], doc)
+	})
+	if derr != nil {
+		return derr
 	}
-	return nil
+	return tx.st.Err()
 }
 
 // CountDocs counts the documents in coll as this transaction sees them.
@@ -85,6 +110,7 @@ func (tx *Tx) TruncateCollection(coll string) {
 	for _, k := range tx.st.ScanKeysTx(docPrefix(coll)) {
 		tx.st.Delete(k)
 	}
+	tx.dropIndexEntries(coll)
 }
 
 // CollectionMeta returns the named metadata entry of coll (for example the
@@ -124,10 +150,13 @@ func (tx *Tx) SetCollectionMeta(coll, name string, v json.RawMessage) error {
 		return err
 	}
 	tx.st.Put(catalogKey(coll), b, 0)
+	if name == indexMeta {
+		delete(tx.idx, coll)
+	}
 	return nil
 }
 
-// catalogEntries returns every collection's raw catalog value, for backups.
+// catalogEntries returns every collection's raw catalog value, for backups
 func (d *DB) catalogEntries(fn func(coll string, meta []byte) bool) error {
 	return d.eng.Scan(catalogPrefix, func(k string, v []byte) bool {
 		return fn(strings.TrimPrefix(k, catalogPrefix), v)

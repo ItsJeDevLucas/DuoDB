@@ -23,7 +23,7 @@ func TestDocumentsAndKVShareTransactions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A failed transaction touching both APIs leaves nothing behind.
+	// a failed transaction touching both APIs leaves nothing behind
 	boom := errors.New("boom")
 	err = d.Update(func(tx *Tx) error {
 		tx.Put("sessions", "lucas", []byte("online"), 0)
@@ -44,7 +44,7 @@ func TestDocumentsAndKVShareTransactions(t *testing.T) {
 	}
 	d.Close()
 
-	// Reopen and check durability and nested patch.
+	// reopen and check durability and nested patch
 	d, err = Open(cfg)
 	if err != nil {
 		t.Fatal(err)

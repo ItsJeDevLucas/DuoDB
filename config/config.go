@@ -38,6 +38,7 @@ type Storage struct {
 	Sync              SyncMode `toml:"sync"`
 	SyncIntervalMs    int      `toml:"sync_interval_ms"`
 	CompactAfterBytes int64    `toml:"compact_after_bytes"`
+	CacheMB           int      `toml:"cache_mb"`
 }
 
 // Server settings. Each API can be switched on or off.
@@ -86,6 +87,7 @@ func Default() Config {
 			Sync:              SyncAlways,
 			SyncIntervalMs:    100,
 			CompactAfterBytes: 64 << 20,
+			CacheMB:           64,
 		},
 		Server: Server{
 			MySQL: APIConfig{Enabled: true, Addr: "127.0.0.1:3306", User: "root"},
@@ -175,7 +177,10 @@ func (c Config) Validate() error {
 		return fmt.Errorf("config: storage.sync_interval_ms must be > 0 when sync = \"batch\"")
 	}
 	if c.Storage.CompactAfterBytes < 0 {
-		return fmt.Errorf("config: storage.compact_after_bytes must be >= 0 (0 disables)")
+		return fmt.Errorf("config: storage.compact_after_bytes must be >= 0")
+	}
+	if c.Storage.CacheMB < 0 {
+		return fmt.Errorf("config: storage.cache_mb must be >= 0")
 	}
 	switch c.Log.Level {
 	case "debug", "info", "warn", "error":

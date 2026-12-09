@@ -71,7 +71,7 @@ func TestRunCopiesEverything(t *testing.T) {
 	if n, _ := d.Count("old_public_logs"); n != 2 {
 		t.Fatalf("logs count %d", n)
 	}
-	// Running again upserts instead of duplicating.
+	// running again upserts instead of duplicating
 	if _, err := Run(context.Background(), d, newFake(), Options{Prefix: "old_"}, nil); err != nil {
 		t.Fatal(err)
 	}

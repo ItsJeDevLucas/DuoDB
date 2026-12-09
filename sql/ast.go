@@ -1,6 +1,6 @@
 package sql
 
-// ---- expressions ----------------------------------------------------------
+// expressions
 
 // Expr is any SQL expression.
 type Expr interface{ expr() }
@@ -78,7 +78,7 @@ func (*Exists) expr()    {}
 func (*Default) expr()   {}
 func (*ValuesRef) expr() {}
 
-// ---- statements -------------------------------------------------------------
+// statements
 
 // Stmt is any SQL statement.
 type Stmt interface{ stmt() }
@@ -170,7 +170,7 @@ type Truncate struct{ Table string }
 
 // AlterAction is one change in ALTER TABLE.
 type AlterAction struct {
-	Kind   string // ADD, DROP, MODIFY, CHANGE, RENAME, ADDPK, DROPPK, ADDUNIQUE, AUTOINC, IGNORE
+	Kind   string // ADD, DROP, MODIFY, CHANGE, RENAME, ADDPK, DROPPK, ADDUNIQUE, ADDINDEX, DROPINDEX, RENAMEINDEX, AUTOINC, IGNORE
 	Col    *Column
 	Name   string // column dropped or changed, or new table name
 	After  string
@@ -200,6 +200,15 @@ type Use struct{ DB string }
 
 type TxStmt struct{ Kind string } // BEGIN, COMMIT, ROLLBACK
 
+type CreateIndex struct {
+	Name, Table string
+	Cols        []string
+	Unique      bool
+	IfNotExists bool
+}
+
+type DropIndex struct{ Name, Table string }
+
 // Noop is a statement DuoDB accepts and ignores, like LOCK TABLES or CREATE INDEX.
 type Noop struct{ What string }
 
@@ -228,3 +237,5 @@ func (*TxStmt) stmt()         {}
 func (*Noop) stmt()           {}
 func (*CreateDatabase) stmt() {}
 func (*DropDatabase) stmt()   {}
+func (*CreateIndex) stmt()    {}
+func (*DropIndex) stmt()      {}

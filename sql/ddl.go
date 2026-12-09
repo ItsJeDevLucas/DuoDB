@@ -34,6 +34,18 @@ func validateTable(t *Table) error {
 			}
 		}
 	}
+	names := map[string]bool{}
+	for _, ix := range t.Indexes {
+		if names[strings.ToLower(ix.Name)] {
+			return sqlErr(1061, "42000", "Duplicate key name '%s'", ix.Name)
+		}
+		names[strings.ToLower(ix.Name)] = true
+		for _, k := range ix.Cols {
+			if !seen[strings.ToLower(k)] {
+				return sqlErr(1072, "42000", "Key column '%s' doesn't exist in table", k)
+			}
+		}
+	}
 	for i := range t.Columns {
 		for _, k := range t.PK {
 			if strings.EqualFold(k, t.Columns[i].Name) {
@@ -52,7 +64,8 @@ func (r *run) createTable(n *CreateTable) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		t = &Table{Columns: append([]Column(nil), src.Columns...), PK: src.PK, Uniques: src.Uniques, Comment: src.Comment}
+		c := cloneTable(src)
+		t = &Table{Columns: c.Columns, PK: c.PK, Uniques: c.Uniques, Indexes: c.Indexes, Comment: src.Comment}
 		if src.inferred {
 			t.Columns = t.Columns[1:]
 			t.PK = nil
@@ -73,9 +86,9 @@ func (r *run) createTable(n *CreateTable) (*Result, error) {
 		if existing != nil {
 			return &Result{Warnings: 1}, nil
 		}
-		// A collection without a table definition, for example from an
-		// import or the document API: CREATE TABLE IF NOT EXISTS gives it
-		// this definition, so the columns get their types.
+		// a collection without a table definition, for example from an import or
+		// the document API: CREATE TABLE IF NOT EXISTS gives it this definition,
+		// so the columns get their types
 		t.Name = coll
 		if err := r.rekey(t); err != nil {
 			return nil, err
@@ -325,6 +338,13 @@ func (r *run) alterTable(n *AlterTable) (*Result, error) {
 				}
 			}
 			t.Uniques = us
+			var ixs []IndexDef
+			for _, ix := range t.Indexes {
+				if ix.Cols = dropKey(ix.Cols, name); len(ix.Cols) > 0 {
+					ixs = append(ixs, ix)
+				}
+			}
+			t.Indexes = ixs
 			if err := r.rewrite(t, func(_ string, doc map[string]any) error {
 				delete(doc, name)
 				return nil
@@ -364,6 +384,9 @@ func (r *run) alterTable(n *AlterTable) (*Result, error) {
 			renameKeys(t.PK, old.Name, nc.Name)
 			for _, u := range t.Uniques {
 				renameKeys(u, old.Name, nc.Name)
+			}
+			for _, ix := range t.Indexes {
+				renameKeys(ix.Cols, old.Name, nc.Name)
 			}
 			retype := a.Kind != "RENAMECOL" && (nc.Type != old.Type || nc.Scale != old.Scale || nc.Unsigned != old.Unsigned)
 			if err := r.rewrite(t, func(_ string, doc map[string]any) error {
@@ -431,26 +454,30 @@ func (r *run) alterTable(n *AlterTable) (*Result, error) {
 			needRekey = true
 		case "DROPPK":
 			t.PK = nil
-		case "ADDUNIQUE":
-			t.Uniques = append(t.Uniques, a.Keys)
+		case "ADDUNIQUE", "ADDINDEX":
+			if a.Name != "" && t.keyNameTaken(a.Name) {
+				return nil, sqlErr(1061, "42000", "Duplicate key name '%s'", a.Name)
+			}
+			if err := r.addKey(t, a.Name, a.Keys, a.Kind == "ADDUNIQUE"); err != nil {
+				return nil, err
+			}
 			if err := validateTable(t); err != nil {
 				return nil, err
 			}
-			seen := map[string]bool{}
-			var dup error
-			_ = r.tx.ScanDocs(t.Name, func(id string, doc map[string]any) bool {
-				row := rowFromDoc(t, "", id, doc)
-				if k, ok := uniqueKey(t, a.Keys, row.vals); ok {
-					if seen[k] {
-						dup = errDup(dupValue(t, a.Keys, row.vals), a.Keys[0])
-						return false
+		case "DROPINDEX":
+			if strings.EqualFold(a.Name, "PRIMARY") {
+				t.PK = nil
+				continue
+			}
+			t.dropKeyByName(a.Name)
+		case "RENAMEINDEX":
+			for i := range t.Indexes {
+				if strings.EqualFold(t.Indexes[i].Name, a.Name) {
+					if t.keyNameTaken(a.Col.Name) {
+						return nil, sqlErr(1061, "42000", "Duplicate key name '%s'", a.Col.Name)
 					}
-					seen[k] = true
+					t.Indexes[i].Name = a.Col.Name
 				}
-				return true
-			})
-			if dup != nil {
-				return nil, dup
 			}
 		case "AUTOINC":
 			t.AutoInc = a.Value

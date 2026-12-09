@@ -80,6 +80,9 @@ h3{font:800 21px/1.2 var(--sans);font-stretch:110%;margin:0 0 8px}
 .three>div{padding:24px 24px 8px 0}
 .three>div+div{padding-left:24px;border-left:1px solid var(--rule)}
 .three p{margin:0 0 16px;color:var(--ink2)}
+.three.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+.three.four>div:nth-child(3){padding-left:0;border-left:0}
+.three.four>div:nth-child(n+3){border-top:1px solid var(--rule)}
 .code{position:relative;background:var(--soft);border-left:3px solid var(--ink)}
 .code pre{margin:0;padding:40px 18px 16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
 .code .copy{position:absolute;top:8px;right:8px;min-height:32px;padding:0 10px;font:600 13px var(--sans);border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:2px;cursor:pointer}
@@ -112,7 +115,7 @@ th.s{text-align:right}
 .foot li a{color:#a9a9a5;text-decoration:none}
 .foot li a:hover{color:#fff}
 .small{font-size:14px;color:#a9a9a5;margin-top:28px}
-@media(max-width:900px){.split{grid-template-columns:minmax(0,1fr)}.three,.notes{grid-template-columns:minmax(0,1fr)}.three>div,.three>div+div{padding:22px 0 4px;border-left:0;border-top:1px solid var(--rule)}.three>div:first-child{border-top:0}.top{grid-template-columns:minmax(0,1fr)}.figs{margin:0 0 40px}}
+@media(max-width:900px){.split{grid-template-columns:minmax(0,1fr)}.three,.three.four,.notes{grid-template-columns:minmax(0,1fr)}.three>div,.three>div+div{padding:22px 0 4px;border-left:0;border-top:1px solid var(--rule)}.three>div:first-child{border-top:0}.top{grid-template-columns:minmax(0,1fr)}.figs{margin:0 0 40px}}
 @media(max-width:720px){.bhead{display:none}.brow{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}.brow .from,.brow .arr{display:none}.brow .c{grid-column:1;grid-row:2;color:#a9a9a5;font-size:14px}.brow .bar{grid-column:1/-1;grid-row:3}.brow .n{grid-column:2;grid-row:1}.nav nav{gap:16px;margin-left:0;width:100%;flex-wrap:nowrap;overflow-x:auto}.nav nav a{flex:none}}
 @media(max-width:600px){table{font-size:13.5px}.nav{position:static}}
 @media(prefers-reduced-motion:reduce){.brow .bar i{animation:none}html{scroll-behavior:auto}}
@@ -162,8 +165,8 @@ th.s{text-align:right}
 <section class="band" id="store">
   <div class="wrap">
     <h2>Two kinds of data, one place to keep them.</h2>
-    <p class="intro">Every write goes to an append-only log before it is confirmed, so a crash or power cut loses nothing that was saved. Everything is reachable over a small HTTP API with an optional token.</p>
-    <div class="three">
+    <p class="intro">Every write goes to a log before it is confirmed, so a crash or power cut loses nothing that was saved. Data lives in a B+tree on disk and only the pages in use are kept in memory, so the database can be bigger than the RAM of your server. Reads work on a snapshot and never wait for a write.</p>
+    <div class="three four">
       <div>
         <h3>Documents</h3>
         <p>JSON objects in collections, like players or vehicles. Filter with <code>$gt</code>, <code>$in</code>, <code>$exists</code> and dotted paths, sort, and page through results.</p>
@@ -178,6 +181,15 @@ th.s{text-align:right}
         <div class="code"><button class="copy" type="button">Copy</button><pre>PUT /v1/kv/cooldowns/robbery:fleeca
 { <span class="k">"value"</span>: "1",
   <span class="k">"ttl_seconds"</span>: 900 }</pre></div>
+      </div>
+      <div>
+        <h3>Indexes</h3>
+        <p>Index a column or a nested field and lookups read only the rows they need. <code>KEY</code> lines from MySQL come along when you import.</p>
+        <div class="code"><button class="copy" type="button">Copy</button><pre>CREATE INDEX owner
+  ON owned_vehicles (owner);
+
+POST /v1/collections/players/indexes
+{ <span class="k">"fields"</span>: ["job.name"] }</pre></div>
       </div>
       <div>
         <h3>Backups</h3>

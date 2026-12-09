@@ -21,6 +21,7 @@ import (
 	"github.com/ItsJeDevLucas/duodb/db"
 	"github.com/ItsJeDevLucas/duodb/httpapi"
 	"github.com/ItsJeDevLucas/duodb/mysqlserver"
+	sqlx "github.com/ItsJeDevLucas/duodb/sql"
 	"github.com/ItsJeDevLucas/duodb/storage"
 	"github.com/ItsJeDevLucas/duodb/webui"
 )
@@ -41,8 +42,8 @@ Usage:
 
 func main() {
 	args := os.Args[1:]
-	// Started by double-clicking (no arguments): run the server, and keep the
-	// window open on exit so the reason is readable.
+	// started by double-clicking (no arguments): run the server, and keep the
+	// window open on exit so the reason is readable
 	doubleClicked := len(args) == 0 || launchedFromExplorer()
 	if len(args) == 0 {
 		args = []string{"serve"}
@@ -100,8 +101,8 @@ func run(args []string) error {
 	return fmt.Errorf("unknown command")
 }
 
-// findConfig returns the config path to use: the one given, else a
-// duodb.toml next to the executable or in the working directory, else "".
+// findConfig returns the config path to use: the one given, else a duodb.toml
+// next to the executable or in the working directory, else ""
 func findConfig(path string) string {
 	if path != "" {
 		return path
@@ -119,8 +120,8 @@ func findConfig(path string) string {
 	return ""
 }
 
-// baseDir is where relative paths in the config are resolved: the config
-// file's folder, or the executable's folder when there is no config file.
+// baseDir is where relative paths in the config are resolved: the config file's
+// folder, or the executable's folder when there is no config file
 func baseDir(cfgPath string) string {
 	if cfgPath != "" {
 		if abs, err := filepath.Abs(cfgPath); err == nil {
@@ -133,7 +134,7 @@ func baseDir(cfgPath string) string {
 	return "."
 }
 
-// loadConfig finds and loads the config and makes the data dir absolute.
+// loadConfig finds and loads the config and makes the data dir absolute
 func loadConfig(path string) (string, config.Config, error) {
 	path = findConfig(path)
 	cfg, err := config.Load(path)
@@ -169,6 +170,12 @@ func serve(path string) error {
 	}
 	defer d.Close()
 	log.Info("database open", "dir", cfg.Storage.Dir, "in_memory", cfg.Storage.InMemory, "sync", cfg.Storage.Sync)
+	// tables from before v0.4 get the indexes of their keys once
+	if n, err := sqlx.SyncAllIndexes(d); err != nil {
+		log.Warn("could not build table indexes", "err", err)
+	} else if n > 0 {
+		log.Info("built indexes", "tables", n)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -223,7 +230,7 @@ func serve(path string) error {
 }
 
 // startMySQL starts the MySQL-protocol server. A port that is taken is not
-// fatal: the HTTP API still starts, and the log says how to fix it.
+// fatal: the HTTP API still starts, and the log says how to fix it
 func startMySQL(ctx context.Context, d *db.DB, cfg config.Config, log *slog.Logger) bool {
 	mc := cfg.Server.MySQL
 	ln, err := net.Listen("tcp", mc.Addr)
@@ -252,8 +259,8 @@ func startMySQL(ctx context.Context, d *db.DB, cfg config.Config, log *slog.Logg
 	return true
 }
 
-// rootHandler serves the API at /v1/ and, when switched on, the admin panel
-// at /admin/.
+// rootHandler serves the API at /v1/ and, when switched on, the admin panel at
+// /admin/
 func rootHandler(d *db.DB, cfg config.Config) http.Handler {
 	api := httpapi.New(d, httpapi.Options{Token: cfg.Server.HTTP.AuthToken, Version: version, AllowImport: cfg.Features.Import})
 	if !cfg.Features.AdminPanel {

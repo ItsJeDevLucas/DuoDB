@@ -27,6 +27,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -75,6 +76,9 @@ func New(d *db.DB, o Options) http.Handler {
 	mux.HandleFunc("PATCH /v1/collections/{coll}/docs/{id}", s.patch)
 	mux.HandleFunc("DELETE /v1/collections/{coll}/docs/{id}", s.deleteDoc)
 	mux.HandleFunc("POST /v1/collections/{coll}/find", s.find)
+	mux.HandleFunc("GET /v1/collections/{coll}/indexes", s.indexes)
+	mux.HandleFunc("POST /v1/collections/{coll}/indexes", s.createIndex)
+	mux.HandleFunc("DELETE /v1/collections/{coll}/indexes/{name}", s.dropIndex)
 	if token == "" {
 		return mux
 	}
@@ -163,7 +167,7 @@ func statusFor(err error) int {
 	switch {
 	case errors.Is(err, db.ErrNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, db.ErrDuplicateID):
+	case errors.Is(err, db.ErrDuplicateID), errors.Is(err, db.ErrUnique), errors.Is(err, db.ErrIndexExists), errors.Is(err, db.ErrSQLIndex):
 		return http.StatusConflict
 	}
 	return http.StatusBadRequest
@@ -326,4 +330,41 @@ func (s *server) find(w http.ResponseWriter, r *http.Request) {
 		docs = []db.Document{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"docs": docs, "total": total})
+}
+
+func (s *server) indexes(w http.ResponseWriter, r *http.Request) {
+	list, err := s.d.Indexes(r.PathValue("coll"))
+	if err != nil {
+		writeErr(w, statusFor(err), err)
+		return
+	}
+	if list == nil {
+		list = []db.Index{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"indexes": list})
+}
+
+func (s *server) createIndex(w http.ResponseWriter, r *http.Request) {
+	var ix db.Index
+	if err := readJSON(r, &ix); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New(`body must be {"name": "...", "fields": ["..."], "unique": false}`))
+		return
+	}
+	if ix.Name == "" && len(ix.Fields) > 0 {
+		ix.Name = strings.Join(ix.Fields, "_")
+	}
+	ix.Source = ""
+	if err := s.d.CreateIndex(r.PathValue("coll"), ix); err != nil {
+		writeErr(w, statusFor(err), err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, ix)
+}
+
+func (s *server) dropIndex(w http.ResponseWriter, r *http.Request) {
+	if err := s.d.DropIndex(r.PathValue("coll"), r.PathValue("name")); err != nil {
+		writeErr(w, statusFor(err), err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

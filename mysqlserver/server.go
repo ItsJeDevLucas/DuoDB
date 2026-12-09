@@ -214,7 +214,7 @@ func (s *Server) handle(nc net.Conn) {
 	}
 }
 
-// ---- handshake -------------------------------------------------------------------------
+// handshake
 
 func scramble() []byte {
 	b := make([]byte, 20)
@@ -311,7 +311,7 @@ func (c *conn) handshake() error {
 		plugin = r.nulString()
 	}
 	if plugin != "mysql_native_password" && plugin != "" {
-		// Ask the client to switch to mysql_native_password.
+		// ask the client to switch to mysql_native_password
 		sw := []byte{0xfe}
 		sw = append(sw, "mysql_native_password"...)
 		sw = append(sw, 0)
@@ -354,7 +354,7 @@ func (c *conn) checkAuth(user string, auth, salt []byte) bool {
 	return len(auth) == len(want) && subtle.ConstantTimeCompare(auth, want) == 1
 }
 
-// ---- responses ---------------------------------------------------------------------------
+// responses
 
 func (c *conn) status() uint16 {
 	st := uint16(statusAutocommit)
@@ -394,7 +394,7 @@ func (c *conn) writeError(err error) error {
 	return c.writeErr(code, state, msg)
 }
 
-// ---- commands ----------------------------------------------------------------------------
+// commands
 
 const (
 	comQuit             = 0x01
@@ -494,8 +494,8 @@ func (c *conn) query(q string) error {
 	return c.sendResults(results, err, false)
 }
 
-// sendResults writes each result, chained with SERVER_MORE_RESULTS_EXISTS,
-// and the error that stopped the statements, if any.
+// sendResults writes each result, chained with SERVER_MORE_RESULTS_EXISTS, and
+// the error that stopped the statements, if any
 func (c *conn) sendResults(results []*sql.Result, err error, binary bool) error {
 	for i, res := range results {
 		more := uint16(0)
@@ -555,7 +555,7 @@ func (c *conn) sendResult(res *sql.Result, more uint16, bin bool) error {
 	return c.writeEOF(more)
 }
 
-// ---- prepared statements --------------------------------------------------------------------
+// prepared statements
 
 func (c *conn) prepare(q string) error {
 	c.srv.log.Debug("mysql prepare", "conn", c.sess.ID, "sql", q)
@@ -743,7 +743,7 @@ func readParam(r *reader, typ uint16) sql.Value {
 	}
 }
 
-// ---- column definitions and values --------------------------------------------------------------
+// column definitions and values
 
 func fieldType(ci *sql.ColumnInfo) (typ byte, charset uint16, length uint32, flags uint16, decimals byte) {
 	charset = charsetBinary
@@ -921,7 +921,7 @@ func toFloat64(v sql.Value) float64 {
 	return f
 }
 
-// appendDateTime encodes "YYYY-MM-DD[ HH:MM:SS[.ffffff]]" in binary form.
+// appendDateTime encodes "YYYY-MM-DD[ HH:MM:SS[.ffffff]]" in binary form
 func appendDateTime(b []byte, s string) []byte {
 	var y, mo, d, h, mi, sec, us int
 	n, _ := fmt.Sscanf(s, "%d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &sec)

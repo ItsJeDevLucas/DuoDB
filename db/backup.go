@@ -143,7 +143,7 @@ func (d *DB) Restore(r io.Reader, replace bool) (docs, keys int, err error) {
 	}
 	err = d.Update(func(tx *Tx) error {
 		if replace {
-			for _, p := range []string{"doc\x00", "kv\x00", catalogPrefix} {
+			for _, p := range []string{"doc\x00", "kv\x00", "idx\x00", catalogPrefix} {
 				for _, k := range tx.st.ScanKeys(p) {
 					tx.st.Delete(k)
 				}
@@ -178,6 +178,16 @@ func (d *DB) Restore(r io.Reader, replace bool) (docs, keys int, err error) {
 			}
 			tx.st.PutUntil(kvKey(l.Bucket, l.Key), []byte(*l.Value), exp)
 			keys++
+		}
+		done := map[string]bool{}
+		for _, l := range lines {
+			if (l.Type == "doc" || l.Type == "coll") && !done[l.Coll] {
+				done[l.Coll] = true
+				delete(tx.idx, l.Coll)
+				if err := tx.RebuildIndexes(l.Coll); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})

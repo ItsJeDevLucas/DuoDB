@@ -18,7 +18,7 @@ func newDocID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// parseExprText parses a single expression, such as a column DEFAULT (expr).
+// parseExprText parses a single expression, such as a column DEFAULT (expr)
 func parseExprText(src string) (Expr, error) {
 	toks, err := lex(src)
 	if err != nil {
@@ -34,8 +34,8 @@ func (r *run) defaultOf(c *Column) (Value, error) {
 		if !c.NotNull || c.AutoInc {
 			return nil, nil
 		}
-		// No default on a NOT NULL column: use the type's zero value, the
-		// way MySQL does outside strict mode, so older scripts keep working.
+		// no default on a NOT NULL column: use the type's zero value, the way
+		// MySQL does outside strict mode, so older scripts keep working
 		switch {
 		case c.isInt(), c.Type == "BIT":
 			return int64(0), nil
@@ -77,7 +77,7 @@ func (r *run) defaultOf(c *Column) (Value, error) {
 	return ev.eval(x, &scope{})
 }
 
-// ---- unique keys --------------------------------------------------------------
+// unique keys
 
 func uniqueKey(t *Table, cols []string, vals []Value) (string, bool) {
 	kv := make([]Value, len(cols))
@@ -114,10 +114,10 @@ func (r *run) uniqueIndex(t *Table, k int) (map[string]string, error) {
 	return m, nil
 }
 
-// conflicts lists the ids of other rows that share a unique key with vals,
-// and the name of the first key that collides.
-// Only keys in check are looked at; nil means all. Building a key's index
-// reads the whole table, so callers skip keys whose values did not change.
+// conflicts lists the ids of other rows that share a unique key with vals, and
+// the name of the first key that collides. Only keys in check are looked at; nil
+// means all. Building a key's index reads the whole table, so callers skip keys
+// whose values did not change
 func (r *run) uniqueConflicts(t *Table, vals []Value, self string, check func(cols []string) bool) ([]string, string, error) {
 	var ids []string
 	keyName := ""
@@ -127,6 +127,25 @@ func (r *run) uniqueConflicts(t *Table, vals []Value, self string, check func(co
 		}
 		key, ok := uniqueKey(t, cols, vals)
 		if !ok {
+			continue
+		}
+		if cand, indexed := r.uniqueCandidates(t, cols, vals); indexed {
+			for _, id := range cand {
+				if id == self {
+					continue
+				}
+				doc, err := r.tx.GetDoc(t.Name, id)
+				if err != nil {
+					continue
+				}
+				if k2, ok := uniqueKey(t, cols, rowFromDoc(t, "", id, doc).vals); ok && k2 == key {
+					ids = append(ids, id)
+					if keyName == "" {
+						keyName = cols[0]
+					}
+					break
+				}
+			}
 			continue
 		}
 		m, err := r.uniqueIndex(t, k)
@@ -172,10 +191,10 @@ func dupValue(t *Table, cols []string, vals []Value) string {
 	return strings.Join(parts, "-")
 }
 
-// ---- writing rows ----------------------------------------------------------------
+// writing rows
 
-// rowID is the document id for vals: the primary key, the _id column of a
-// plain collection, the id the row already has, or a new one.
+// rowID is the document id for vals: the primary key, the _id column of a plain
+// collection, the id the row already has, or a new one
 func (r *run) rowID(t *Table, vals []Value, old string) (string, error) {
 	if t.inferred {
 		if j, _ := t.col("_id"); j >= 0 && vals[j] != nil && toText(vals[j]) != "" {
@@ -210,8 +229,8 @@ func (r *run) exists(t *Table, id string) bool {
 	return err == nil
 }
 
-// writeRow stores vals under id, keeping document fields that are not
-// columns of the table.
+// writeRow stores vals under id, keeping document fields that are not columns of
+// the table
 func (r *run) writeRow(t *Table, id string, base map[string]any, vals []Value) error {
 	doc := make(db.Document, len(t.Columns)+len(base))
 	for k, v := range base {
@@ -237,7 +256,7 @@ func (r *run) writeRow(t *Table, id string, base map[string]any, vals []Value) e
 	return r.tx.Upsert(t.Name, id, doc)
 }
 
-// prepareValues checks NOT NULL and converts values to the column types.
+// prepareValues checks NOT NULL and converts values to the column types
 func prepareValues(t *Table, vals []Value, explicit []bool) error {
 	for i := range t.Columns {
 		c := &t.Columns[i]
@@ -299,7 +318,7 @@ func (r *run) nextAutoInc(t *Table, ai int) (int64, error) {
 	return n, nil
 }
 
-// ---- INSERT ------------------------------------------------------------------------
+// insert
 
 func (r *run) insert(n *Insert) (*Result, error) {
 	t, err := r.table(n.Table)
@@ -437,8 +456,8 @@ func (r *run) insert(n *Insert) (*Result, error) {
 			conflicts = append(conflicts, id)
 			keyName = "PRIMARY"
 		}
-		// A freshly generated AUTO_INCREMENT value cannot collide, so its
-		// unique key needs no check (and no full read of the table).
+		// a freshly generated AUTO_INCREMENT value cannot collide, so its unique
+		// key needs no check (and no full read of the table)
 		uids, ukey, err := r.uniqueConflicts(t, vals, "", func(cols []string) bool {
 			return !(generated && len(cols) == 1 && strings.EqualFold(cols[0], t.Columns[ai].Name))
 		})
@@ -552,7 +571,7 @@ func (r *run) onDuplicate(n *Insert, t *Table, alias, id string, newVals []Value
 	return r.applySet(t, row, n.OnDup, ev, sc)
 }
 
-// applySet runs SET assignments on row and stores it if anything changed.
+// applySet runs SET assignments on row and stores it if anything changed
 func (r *run) applySet(t *Table, row *boundRow, set []Assign, ev *evaluator, sc *scope) (bool, error) {
 	old := row.vals
 	vals := make([]Value, len(t.Columns))
@@ -636,8 +655,8 @@ func sameValue(a, b Value) bool {
 	return toText(a) == toText(b)
 }
 
-// storeRow writes new values for an existing row, moving it if its primary
-// key changed.
+// storeRow writes new values for an existing row, moving it if its primary key
+// changed
 func (r *run) storeRow(t *Table, row *boundRow, vals []Value) error {
 	id, err := r.rowID(t, vals, row.id)
 	if err != nil {
@@ -682,7 +701,7 @@ func (r *run) storeRow(t *Table, row *boundRow, vals []Value) error {
 	return nil
 }
 
-// ---- UPDATE and DELETE -----------------------------------------------------------------
+// UPDATE and DELETE
 
 // targetRows finds the rows an UPDATE or DELETE works on.
 func (r *run) targetRows(t *Table, alias string, where Expr, order []OrderItem, limit Expr) ([]*boundRow, error) {

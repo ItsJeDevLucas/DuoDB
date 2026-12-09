@@ -79,7 +79,7 @@ func TestTornTailIsDropped(t *testing.T) {
 
 	path := filepath.Join(dir, walName)
 	info, _ := os.Stat(path)
-	// Cut the last frame in half, as a crash mid-write would.
+	// cut the last frame in half, as a crash mid-write would
 	if err := os.Truncate(path, info.Size()-3); err != nil {
 		t.Fatal(err)
 	}

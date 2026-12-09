@@ -7,18 +7,22 @@ Speaks the MySQL protocol, so oxmysql, HeidiSQL and other MySQL clients connect 
 <p align="center">
 <a href="#quick-start">Quick start</a> ·
 <a href="#sql-and-the-mysql-protocol">SQL / FiveM</a> ·
+<a href="#indexes">Indexes</a> ·
 <a href="#http-api">HTTP API</a> ·
 <a href="#roadmap-to-v1">Roadmap</a> ·
 <a href="https://github.com/ItsJeDevLucas/duodb-client">Desktop client</a>
 </p>
 
-> Early development. The storage core, key-value and document APIs, HTTP API, SQL and the MySQL-protocol server work. Data still has to fit in memory, and tables have no secondary indexes yet.
+> Early development, but every part on the roadmap below works: storage on disk that does not have to fit in memory, key-value and documents, SQL over the MySQL protocol, and indexes.
 
 This repository holds the engine and the server. The desktop app (`duodb-gui.exe`) and command-line client (`duodb.exe`) live in [duodb-client](https://github.com/ItsJeDevLucas/duodb-client).
 
 ## Features
 - **One store, two views**: tables, document collections and key-value buckets are key ranges in a single ordered key-value engine, so one transaction can change all of them.
 - **Server**: `duodb-server` serves SQL over the MySQL protocol and documents and key-value over HTTP/JSON.
+- **Bigger than memory**: data lives in a paged B+tree on disk; only the pages in use are cached.
+- **Readers never wait**: every read works on a snapshot, so a long `SELECT` or an open transaction does not block anyone else.
+- **Indexes** on table columns and on JSON paths in documents.
 - **Embedded**: import the Go package and run the database inside your own program, the way SQLite works.
 - **Clients**: `duodb-gui.exe`, `duodb.exe` and a Go client library, plus any MySQL client or driver (oxmysql, mysql2, HeidiSQL, DBeaver, the `mysql` command line).
 - **Admin panel** built into the server.
@@ -54,7 +58,8 @@ The database name can be anything; DuoDB has one namespace. With `server.mysql.p
 **Moving an existing ESX/QBCore database:** import it (see [Import](#import)). For MySQL and MariaDB the import keeps each table's definition (column types, primary and unique keys, defaults, `AUTO_INCREMENT`), so resources see the same tables as before.
 
 What works:
-- `CREATE TABLE [IF NOT EXISTS]`, `ALTER TABLE` (add, drop, modify, change and rename columns; primary and unique keys), `DROP TABLE`, `TRUNCATE`, `CREATE TABLE ... LIKE`
+- `CREATE TABLE [IF NOT EXISTS]`, `ALTER TABLE` (add, drop, modify, change and rename columns; primary keys, unique keys and indexes), `DROP TABLE`, `TRUNCATE`, `CREATE TABLE ... LIKE`
+- `CREATE [UNIQUE] INDEX`, `DROP INDEX`, `KEY`/`INDEX` in `CREATE TABLE`
 - `INSERT` (multi-row, `SET`, `SELECT`, `IGNORE`, `ON DUPLICATE KEY UPDATE`), `REPLACE`, `UPDATE` and `DELETE` with `ORDER BY`/`LIMIT`
 - `SELECT` with joins (inner, left, right, cross), subqueries, derived tables, `GROUP BY`/`HAVING`, aggregates, `DISTINCT`, `UNION`, `ORDER BY`, `LIMIT`
 - About 150 MySQL functions: string, number, date (`NOW`, `DATE_FORMAT`, `DATE_ADD`, `UNIX_TIMESTAMP`, ...) and JSON (`JSON_EXTRACT`, `->>`, `JSON_SET`, ...)
@@ -63,9 +68,43 @@ What works:
 
 Good to know:
 - Text comparisons ignore case, like MySQL's default `utf8mb4_general_ci`. Text primary keys do too: `'ABC'` and `'abc'` are the same key.
-- Lookups by primary key are direct. Other `WHERE` clauses read the whole table, which is fine for thousands of rows; secondary indexes are on the roadmap.
-- One transaction writes at a time. A transaction that gets no statement for 60 seconds is rolled back, so a client that forgets `COMMIT` cannot block the server.
+- Lookups by primary key or by an indexed column are direct (see [Indexes](#indexes)). Other `WHERE` clauses read the whole table.
+- One transaction writes at a time. Reads outside a transaction never wait: they see the last committed data. A transaction that gets no statement for 60 seconds is rolled back, so a client that forgets `COMMIT` cannot block other writers.
 - Not supported yet: stored procedures, triggers, views, foreign key checks, `WITH` (CTEs), window functions, SSL.
+
+## Indexes
+An index makes lookups on its columns or fields read only the matching rows instead of the whole table. On a table of 20,000 rows, `WHERE owner = ?` goes from about 40 ms to well under 1 ms.
+
+**SQL tables** get an index for every `KEY`, `INDEX` and `UNIQUE KEY`, the same as in MySQL:
+
+```sql
+CREATE TABLE owned_vehicles (owner VARCHAR(60), plate VARCHAR(12) PRIMARY KEY, KEY owner (owner));
+CREATE INDEX job ON users (job, job_grade);
+ALTER TABLE users ADD INDEX (last_seen), DROP INDEX job;
+```
+
+DuoDB uses them for `=`, `IN`, `<`, `>`, `BETWEEN`, for joins (`JOIN owned_vehicles v ON v.owner = u.identifier`), and for `UPDATE`/`DELETE ... WHERE`. Imports from MySQL and MariaDB keep the keys of every table.
+
+**Documents** can have indexes on any field, also nested ones, from the admin panel (**Indexes** tab of a collection), `duodb.exe index add players job.name`, the HTTP API, or the config:
+
+```toml
+[collections.players]
+indexes = ["citizenid", "job.name"]
+```
+
+`find` filters then use them for equality, `$in` and ranges. A unique index (`"unique": true`) refuses a second document with the same value; documents without the field do not count.
+
+Text in an index ignores case and trailing spaces, like MySQL. Document filters still compare exactly.
+
+## Storage
+The data folder holds two files:
+
+- `data.db`: a copy-on-write B+tree of 4 KiB pages. Only the pages in use are kept in memory (`storage.cache_mb`, 64 MiB by default), so the data can be much bigger than RAM.
+- `wal.log`: every commit is written here first. Once it passes `storage.compact_after_bytes` (64 MiB), it is merged into `data.db` and emptied. After a crash, the log is replayed on start.
+
+A crash at any moment loses no committed transaction (with `sync = "always"`) and never leaves a half-written state: the tree is only switched to its new version after all its pages are on disk.
+
+**Upgrading from v0.3:** the first start moves the old `wal.log` into `data.db`. This is one-way: v0.3 can not read the new format, so make a backup first (admin panel or `GET /v1/backup`). Tables made with v0.3 only had their primary and unique keys stored; add the plain keys back with `CREATE INDEX`, or import again.
 
 ## Admin panel
 While the server runs, open `http://127.0.0.1:8090/admin/`. It is the same app as `duodb-gui.exe`: run SQL, browse and edit collections and keys, import, back up and restore.
@@ -108,6 +147,9 @@ Turn import off with `[features] import = false`; the server then never connects
 | POST | `/v1/collections/{coll}/docs` | Insert a document |
 | GET / PUT / PATCH / DELETE | `/v1/collections/{coll}/docs/{id}` | Read, replace, merge, delete |
 | POST | `/v1/collections/{coll}/find` | `{"filter": {...}, "sort": "-field", "limit": 10}` |
+| GET | `/v1/collections/{coll}/indexes` | List indexes |
+| POST | `/v1/collections/{coll}/indexes` | `{"fields": ["job.name"], "name": "job", "unique": false}` |
+| DELETE | `/v1/collections/{coll}/indexes/{name}` | Drop an index |
 | GET | `/v1/kv` | List buckets |
 | GET | `/v1/kv/{bucket}?prefix=p` | List keys |
 | GET / PUT / DELETE | `/v1/kv/{bucket}/{key}` | Key-value; PUT body `{"value": "...", "ttl_seconds": 60}` |
@@ -127,6 +169,8 @@ defer d.Close()
 id, _ := d.Insert("players", db.Document{"name": "Lucas", "job": map[string]any{"name": "police", "grade": 3}})
 d.Patch("players", id, db.Document{"job.grade": 4})
 admins, _ := d.Find("players", db.Document{"job.grade": db.Document{"$gte": 4}}, db.FindOptions{Sort: "-job.grade"})
+
+d.CreateIndex("players", db.Index{Name: "job", Fields: []string{"job.name"}}) // find on job.name now uses it
 
 d.Put("sessions", "lucas", []byte("online"), time.Hour) // key-value with TTL
 
@@ -155,9 +199,9 @@ duodb-server config defaults
 - [x] Backup and restore
 - [x] Import from MySQL/MariaDB, PostgreSQL and MongoDB
 - [x] Web admin panel
-- [ ] Paged on-disk B+tree (data no longer has to fit in memory) and MVCC snapshots
+- [x] Paged on-disk B+tree (data no longer has to fit in memory) and MVCC snapshots
 - [x] SQL: CREATE/ALTER/DROP TABLE, INSERT, UPDATE, DELETE, SELECT with WHERE, ORDER BY, LIMIT, joins, aggregates, transactions
-- [ ] Secondary indexes for tables and JSON paths
+- [x] Secondary indexes for tables and JSON paths
 - [x] MySQL wire protocol server, tested with mysql2 the way oxmysql uses it and an ESX schema
 
 ## Development

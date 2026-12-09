@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// subquery runs a subquery. A subquery that does not use the outer row runs
-// once per statement; a correlated one runs for every outer row.
+// subquery runs a subquery. A subquery that does not use the outer row runs once
+// per statement; a correlated one runs for every outer row
 func (r *run) subquery(sel *Select, sc *scope) (*Result, error) {
 	if res, ok := r.subs[sel]; ok {
 		return res, nil
@@ -381,9 +381,9 @@ type posRef struct{ i int }
 
 func (*posRef) expr() {}
 
-// resolveRef turns ORDER BY / GROUP BY 1 and select aliases into the
-// select expression. For ORDER BY an alias wins over a table column, like
-// MySQL; GROUP BY looks at table columns first, so only positions apply.
+// resolveRef turns ORDER BY / GROUP BY 1 and select aliases into the select
+// expression. For ORDER BY an alias wins over a table column, like MySQL; GROUP
+// BY looks at table columns first, so only positions apply
 func resolveRef(x Expr, cols []outCol, order bool) Expr {
 	switch n := x.(type) {
 	case *Lit:
@@ -510,8 +510,8 @@ func columnInfo(name string, t *boundRow, c *Column) ColumnInfo {
 	return ci
 }
 
-// inferTypes fills in column types that are not known from a table, from
-// the values in the rows.
+// inferTypes fills in column types that are not known from a table, from the
+// values in the rows
 func inferTypes(res *Result) {
 	for i := range res.Columns {
 		c := &res.Columns[i]
@@ -576,7 +576,7 @@ func inferTypes(res *Result) {
 	}
 }
 
-// ---- FROM ------------------------------------------------------------------------
+// from
 
 func (r *run) from(sel *Select, outer *scope, ev *evaluator) ([]*scope, []*boundRow, error) {
 	combos := []*scope{{outer: outer}}
@@ -585,16 +585,48 @@ func (r *run) from(sel *Select, outer *scope, ev *evaluator) ([]*scope, []*bound
 		var where Expr
 		if len(sel.From) == 1 {
 			where = sel.Where
+		} else {
+			where = onlyAbout(sel.Where, refAlias(ref))
 		}
-		t, alias, rows, err := r.source(ref, outer, where, ev)
-		if err != nil {
-			return nil, nil, err
-		}
-		tmpl := &boundRow{alias: alias, table: t}
 		on := ref.On
 		if len(ref.Using) > 0 {
-			on = usingExpr(ref.Using, tmpls, alias)
+			on = usingExpr(ref.Using, tmpls, refAlias(ref))
 		}
+		// a joined table with an index on the column ON compares is read per row
+		// of the tables before it instead of in full
+		var probe *joinProbe
+		var pt *Table
+		if i > 0 && ref.Sub == nil && ref.Join != "RIGHT" && where == nil {
+			if t, err := r.table(ref.Name); err == nil && !t.virtual {
+				pt = t
+				probe = r.joinIndex(t, refAlias(ref), on)
+			}
+		}
+		var t *Table
+		var alias string
+		var rows []*boundRow
+		var err error
+		if probe != nil {
+			t, alias = pt, refAlias(ref)
+		} else if t, alias, rows, err = r.source(ref, outer, where, ev); err != nil {
+			return nil, nil, err
+		}
+		loaded := probe == nil
+		rowsFor := func(sc *scope) ([]*boundRow, error) {
+			if probe != nil {
+				if got, ok := probe.rows(r, t, alias, sc, ev); ok {
+					return got, nil
+				}
+			}
+			if !loaded {
+				if rows, err = r.loadRows(t, alias, nil, ev); err != nil {
+					return nil, err
+				}
+				loaded = true
+			}
+			return rows, nil
+		}
+		tmpl := &boundRow{alias: alias, table: t}
 		var next []*scope
 		extend := func(sc *scope, row *boundRow) *scope {
 			rs := make([]*boundRow, len(sc.rows), len(sc.rows)+1)
@@ -638,7 +670,11 @@ func (r *run) from(sel *Select, outer *scope, ev *evaluator) ([]*scope, []*bound
 		default:
 			for _, sc := range combos {
 				hit := false
-				for _, row := range rows {
+				cand, err := rowsFor(sc)
+				if err != nil {
+					return nil, nil, err
+				}
+				for _, row := range cand {
 					nc := extend(sc, row)
 					m, err := match(nc)
 					if err != nil {
@@ -658,6 +694,35 @@ func (r *run) from(sel *Select, outer *scope, ev *evaluator) ([]*scope, []*bound
 		tmpls = append(tmpls, tmpl)
 	}
 	return combos, tmpls, nil
+}
+
+// refAlias is the name a FROM entry goes by
+func refAlias(ref TableRef) string {
+	alias := ref.Alias
+	if alias == "" {
+		alias = ref.Name
+		if i := strings.LastIndexByte(alias, '.'); i >= 0 {
+			alias = alias[i+1:]
+		}
+	}
+	return strings.ToLower(alias)
+}
+
+// onlyAbout keeps the AND parts of where that only use columns of alias (written
+// as alias.col) and constants
+func onlyAbout(where Expr, alias string) Expr {
+	var out Expr
+	for _, x := range splitAnd(where) {
+		if !qualifiedOnly(x, alias) {
+			continue
+		}
+		if out == nil {
+			out = x
+		} else {
+			out = &Binary{Op: "AND", L: out, R: x}
+		}
+	}
+	return out
 }
 
 func usingExpr(names []string, prev []*boundRow, alias string) Expr {
@@ -680,8 +745,8 @@ func usingExpr(names []string, prev []*boundRow, alias string) Expr {
 	return out
 }
 
-// source loads the rows of one FROM entry. where, when given, may let it
-// read only the documents a primary key lookup names.
+// source loads the rows of one FROM entry. where, when given, may let it read
+// only the documents a primary key lookup names
 func (r *run) source(ref TableRef, outer *scope, where Expr, ev *evaluator) (*Table, string, []*boundRow, error) {
 	if ref.Sub != nil {
 		res, err := r.selectStmt(ref.Sub, nil)
@@ -723,7 +788,11 @@ func virtRows(t *Table, alias string) []*boundRow {
 }
 
 func (r *run) loadRows(t *Table, alias string, where Expr, ev *evaluator) ([]*boundRow, error) {
-	if ids, ok := r.pkLookup(t, alias, where, ev); ok {
+	ids, ok := r.pkLookup(t, alias, where, ev)
+	if !ok {
+		ids, ok = r.idxLookup(t, alias, where, ev)
+	}
+	if ok {
 		var rows []*boundRow
 		seen := map[string]bool{}
 		for _, id := range ids {
@@ -769,8 +838,8 @@ func rowFromDoc(t *Table, alias, id string, doc map[string]any) *boundRow {
 	return &boundRow{alias: alias, table: t, vals: vals, id: id, doc: doc}
 }
 
-// pkLookup finds the document ids a WHERE clause pins down through the
-// primary key: pk = ?, pk IN (...), or every part of a composite key.
+// pkLookup finds the document ids a WHERE clause pins down through the primary
+// key: pk = ?, pk IN (...), or every part of a composite key
 func (r *run) pkLookup(t *Table, alias string, where Expr, ev *evaluator) ([]string, bool) {
 	if where == nil || len(t.PK) == 0 {
 		return nil, false
@@ -797,8 +866,8 @@ func (r *run) pkLookup(t *Table, alias string, where Expr, ev *evaluator) ([]str
 		}
 		return false
 	}
-	// constVal turns a constant into the id part it selects. state 1 means
-	// it matches no row (NULL), state 2 that only a scan can tell.
+	// constVal turns a constant into the id part it selects. state 1 means it
+	// matches no row (NULL), state 2 that only a scan can tell
 	constVal := func(x Expr, col *Column) (string, int) {
 		v, err := ev.eval(x, &scope{})
 		if err != nil {
@@ -933,9 +1002,9 @@ func (r *run) pkLookup(t *Table, alias string, where Expr, ev *evaluator) ([]str
 	return []string{strings.Join(parts, ":")}, true
 }
 
-// keyPart is how a text key value appears in a document id. Text keys
-// compare without case and trailing spaces, so the id is folded the same
-// way and 'ABC' and 'abc' are the same key, as in MySQL.
+// keyPart is how a text key value appears in a document id. Text keys compare
+// without case and trailing spaces, so the id is folded the same way and 'ABC'
+// and 'abc' are the same key, as in MySQL
 func keyPart(s string, c *Column) string {
 	if c != nil && c.isText() && c.Name != "_id" {
 		return strings.ToLower(strings.TrimRight(s, " "))

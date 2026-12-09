@@ -7,6 +7,7 @@
 //	kv\x00<bucket>\x00<key>           key-value entries
 //	doc\x00<collection>\x00<id>       JSON documents
 //	meta\x00coll\x00<collection>      collection catalog
+//	idx\x00<collection>\x00<index>\x00… secondary index entries (see Index)
 package db
 
 import (
@@ -38,6 +39,7 @@ func Open(cfg config.Config) (*DB, error) {
 		InMemory:          cfg.Storage.InMemory,
 		SyncInterval:      time.Duration(cfg.Storage.SyncIntervalMs) * time.Millisecond,
 		CompactAfterBytes: cfg.Storage.CompactAfterBytes,
+		CacheBytes:        int64(cfg.Storage.CacheMB) << 20,
 	}
 	switch cfg.Storage.Sync {
 	case config.SyncBatch:
@@ -51,7 +53,12 @@ func Open(cfg config.Config) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &DB{eng: eng, cfg: cfg}, nil
+	d := &DB{eng: eng, cfg: cfg}
+	if err := d.ensureConfigIndexes(); err != nil {
+		eng.Close()
+		return nil, err
+	}
+	return d, nil
 }
 
 // OpenMemory opens a throwaway in-memory database, handy for tests.
@@ -64,7 +71,7 @@ func OpenMemory() (*DB, error) {
 // Close closes the database.
 func (d *DB) Close() error { return d.eng.Close() }
 
-// Compact rewrites the log as a compact snapshot.
+// Compact moves the log into data.db, removes expired keys and trims the file.
 func (d *DB) Compact() error { return d.eng.Compact() }
 
 // Update runs fn in one atomic transaction spanning KV and documents.
@@ -76,8 +83,9 @@ func (d *DB) Update(fn func(tx *Tx) error) error {
 
 // Tx is a read-write transaction.
 type Tx struct {
-	db *DB
-	st *storage.Txn
+	db  *DB
+	st  *storage.Txn
+	idx map[string][]Index // index definitions read in this transaction
 }
 
 func validName(s string) error {
@@ -89,7 +97,7 @@ func validName(s string) error {
 
 func kvKey(bucket, key string) string { return "kv\x00" + bucket + "\x00" + key }
 
-// ---- Key-value API -------------------------------------------------------
+// key-value API
 
 // Put stores value under bucket/key. A ttl of 0 means it never expires.
 func (tx *Tx) Put(bucket, key string, value []byte, ttl time.Duration) error {
@@ -160,6 +168,7 @@ type Stats struct {
 	Documents   int               `json:"documents"`
 	KVKeys      int               `json:"kv_keys"`
 	LogBytes    int64             `json:"log_bytes"`
+	DataBytes   int64             `json:"data_bytes"`
 	InMemory    bool              `json:"in_memory"`
 }
 
@@ -202,7 +211,8 @@ func (d *DB) Stats() (Stats, error) {
 		}
 		return true
 	})
-	st.LogBytes = d.eng.Stats().LogBytes
+	es := d.eng.Stats()
+	st.LogBytes, st.DataBytes = es.LogBytes, es.DataBytes
 	return st, err
 }
 

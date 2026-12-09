@@ -245,7 +245,7 @@ func lookupCol(c *Col, s *scope) (Value, bool, error) {
 		}
 		return r.vals[i], true, nil
 	}
-	// A field that no document of a plain collection has yet is NULL.
+	// a field that no document of a plain collection has yet is NULL
 	if c.Table == "" && len(s.rows) == 1 && s.rows[0].table.inferred {
 		return nil, true, nil
 	}
@@ -354,7 +354,7 @@ func (e *evaluator) binary(n *Binary, sc *scope) (Value, error) {
 }
 
 func arith(op string, l, r Value) Value {
-	// Integer math when both are whole numbers.
+	// integer math when both are whole numbers
 	li, lInt := l.(int64)
 	ri, rInt := r.(int64)
 	if s, ok := l.(string); ok {
@@ -554,7 +554,7 @@ func (e *evaluator) in(n *InExpr, sc *scope) (Value, error) {
 	return boolVal(n.Not), nil
 }
 
-// likeMatch matches with % and _, case-insensitively; \% and \_ are literal.
+// likeMatch matches with % and _, case-insensitively; \% and \_ are literal
 func likeMatch(s, pat string) bool {
 	s = strings.ToLower(s)
 	pat = strings.ToLower(pat)
@@ -607,7 +607,7 @@ func likeCache(p string) (*regexp.Regexp, error) {
 	return re, nil
 }
 
-// ---- functions --------------------------------------------------------------------
+// functions
 
 var aggregates = map[string]bool{"COUNT": true, "SUM": true, "AVG": true, "MIN": true, "MAX": true, "GROUP_CONCAT": true, "BIT_AND": true, "BIT_OR": true, "BIT_XOR": true, "STD": true, "STDDEV": true, "VARIANCE": true, "JSON_ARRAYAGG": true}
 
@@ -860,7 +860,7 @@ func need(f *Func, args []Value, min, max int) error {
 func (s *Session) callFunc(f *Func, a []Value) (Value, error) {
 	now := s.now()
 	switch f.Name {
-	// ---- information
+	// information
 	case "VERSION":
 		return ServerVersion, nil
 	case "DATABASE", "SCHEMA":
@@ -897,7 +897,7 @@ func (s *Session) callFunc(f *Func, a []Value) (Value, error) {
 	case "BENCHMARK":
 		return int64(0), nil
 
-	// ---- control
+	// control
 	case "NULLIF":
 		if err := need(f, a, 2, 2); err != nil {
 			return nil, err
@@ -947,7 +947,7 @@ func (s *Session) callFunc(f *Func, a []Value) (Value, error) {
 		}
 		return re.ReplaceAllString(toText(a[0]), toText(a[2])), nil
 
-	// ---- strings
+	// strings
 	case "CONCAT":
 		if anyNull(a) {
 			return nil, nil
@@ -1258,7 +1258,7 @@ func (s *Session) callFunc(f *Func, a []Value) (Value, error) {
 		}
 		return out, nil
 
-	// ---- numbers
+	// numbers
 	case "ABS":
 		if err := need(f, a, 1, 1); err != nil || a[0] == nil {
 			return nil, err
@@ -1373,7 +1373,7 @@ func (s *Session) callFunc(f *Func, a []Value) (Value, error) {
 		}
 		return strings.ToUpper(strconv.FormatInt(n, int(mustInt(a[2])))), nil
 
-	// ---- dates
+	// dates
 	case "NOW", "CURRENT_TIMESTAMP", "LOCALTIME", "LOCALTIMESTAMP", "SYSDATE":
 		return now.Format(dateTimeFmt), nil
 	case "UTC_TIMESTAMP":
@@ -1517,7 +1517,7 @@ func (s *Session) callFunc(f *Func, a []Value) (Value, error) {
 		}
 		return normDateTime(toText(a[0])), nil
 
-	// ---- JSON
+	// json
 	case "JSON_EXTRACT":
 		if len(a) < 2 || anyNull(a) {
 			return nil, nil
@@ -1925,7 +1925,7 @@ func dateFormat(t time.Time, f string) string {
 	return b.String()
 }
 
-// ---- JSON helpers -------------------------------------------------------------------
+// JSON helpers
 
 func parseJSONValue(v Value) (any, bool) {
 	s := toText(v)
@@ -1938,7 +1938,7 @@ func parseJSONValue(v Value) (any, bool) {
 	return out, true
 }
 
-// jsonValue turns a SQL value into a JSON value; text that is JSON stays JSON.
+// jsonValue turns a SQL value into a JSON value; text that is JSON stays JSON
 func jsonValue(v Value) any {
 	switch x := v.(type) {
 	case nil:

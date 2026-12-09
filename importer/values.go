@@ -7,7 +7,7 @@ import (
 )
 
 // maybeJSON turns s into an object or array when it holds one and parsing is
-// enabled. Large integers stay exact.
+// enabled. Large integers stay exact
 func maybeJSON(s string, enabled bool) any {
 	if !enabled {
 		return s

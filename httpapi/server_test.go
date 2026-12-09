@@ -115,3 +115,38 @@ func TestSQLEndpoint(t *testing.T) {
 		t.Fatalf("%d %v", code, out)
 	}
 }
+
+func TestIndexEndpoints(t *testing.T) {
+	d, _ := db.OpenMemory()
+	defer d.Close()
+	h := New(d, Options{Version: "test"})
+	do := func(method, path, body string) (int, string) {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	do("POST", "/v1/collections/players/docs", `{"citizenid": "ABC123", "job": {"name": "police"}}`)
+	if code, body := do("POST", "/v1/collections/players/indexes", `{"fields": ["job.name"]}`); code != 201 || !strings.Contains(body, `"name":"job.name"`) {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	if code, body := do("POST", "/v1/collections/players/indexes", `{"name": "cid", "fields": ["citizenid"], "unique": true}`); code != 201 {
+		t.Fatalf("create unique: %d %s", code, body)
+	}
+	if code, body := do("POST", "/v1/collections/players/docs", `{"citizenid": "abc123"}`); code != 409 {
+		t.Fatalf("duplicate: %d %s", code, body)
+	}
+	if code, body := do("GET", "/v1/collections/players/indexes", ""); code != 200 || !strings.Contains(body, `"unique":true`) {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	if code, body := do("POST", "/v1/collections/players/find", `{"filter": {"job.name": "police"}}`); code != 200 || !strings.Contains(body, `"total":1`) {
+		t.Fatalf("find: %d %s", code, body)
+	}
+	if code, _ := do("DELETE", "/v1/collections/players/indexes/cid", ""); code != 204 {
+		t.Fatalf("drop: %d", code)
+	}
+	do("POST", "/v1/sql", `{"query": "CREATE TABLE cars (plate VARCHAR(8) PRIMARY KEY, owner VARCHAR(40), KEY owner (owner))"}`)
+	if code, body := do("DELETE", "/v1/collections/cars/indexes/key:owner", ""); code != 409 {
+		t.Fatalf("dropping a SQL key index: %d %s", code, body)
+	}
+}

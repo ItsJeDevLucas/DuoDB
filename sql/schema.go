@@ -9,7 +9,7 @@ import (
 	"github.com/ItsJeDevLucas/duodb/db"
 )
 
-// metaName is the collection metadata entry that holds a table definition.
+// metaName is the collection metadata entry that holds a table definition
 const metaName = "sql"
 
 // Table is a SQL table definition, stored with its collection.
@@ -18,6 +18,7 @@ type Table struct {
 	Columns []Column   `json:"columns"`
 	PK      []string   `json:"pk,omitempty"`
 	Uniques [][]string `json:"uniques,omitempty"`
+	Indexes []IndexDef `json:"indexes,omitempty"`        // KEY / INDEX
 	AutoInc int64      `json:"auto_increment,omitempty"` // next value
 	RowID   int64      `json:"rowid,omitempty"`          // for tables without a primary key
 	Comment string     `json:"comment,omitempty"`
@@ -117,7 +118,10 @@ func saveTable(tx *db.Tx, t *Table) error {
 	if err != nil {
 		return err
 	}
-	return tx.SetCollectionMeta(t.Name, metaName, b)
+	if err := tx.SetCollectionMeta(t.Name, metaName, b); err != nil {
+		return err
+	}
+	return syncIndexes(tx, t)
 }
 
 // SaveTable stores a table definition for a collection. The importer uses it
@@ -128,7 +132,7 @@ func SaveTable(tx *db.Tx, coll string, t *Table) error {
 }
 
 // inferTable builds a definition from the documents of a collection that was
-// never created with CREATE TABLE. _id comes first, then the other fields A-Z.
+// never created with CREATE TABLE. _id comes first, then the other fields A-Z
 func inferTable(tx *db.Tx, name string) *Table {
 	seen := map[string]bool{}
 	var names []string
@@ -153,7 +157,7 @@ func inferTable(tx *db.Tx, name string) *Table {
 }
 
 // getTable loads a table, inferring one for plain collections. It returns
-// ErrNoTable if the collection does not exist.
+// ErrNoTable if the collection does not exist
 func getTable(tx *db.Tx, name string) (*Table, error) {
 	t, err := loadTable(tx, name)
 	if err != nil || t != nil {
@@ -165,8 +169,8 @@ func getTable(tx *db.Tx, name string) (*Table, error) {
 	return inferTable(tx, name), nil
 }
 
-// resolveName finds the collection for a table name, ignoring case like
-// MySQL on Windows, and strips a database prefix (db.table).
+// resolveName finds the collection for a table name, ignoring case like MySQL on
+// Windows, and strips a database prefix (db.table)
 func resolveName(tx *db.Tx, name string) string {
 	if i := strings.LastIndexByte(name, '.'); i >= 0 {
 		name = name[i+1:]

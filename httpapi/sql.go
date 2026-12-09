@@ -30,8 +30,8 @@ type sqlResult struct {
 	Info     string      `json:"info,omitempty"`
 }
 
-// sqlValue turns a SQL value into JSON. Numbers stay exact; binary data that
-// is not text is sent as base64 with a "base64:" prefix.
+// sqlValue turns a SQL value into JSON. Numbers stay exact; binary data that is
+// not text is sent as base64 with a "base64:" prefix
 func sqlValue(v sqlx.Value) any {
 	switch x := v.(type) {
 	case nil:
@@ -53,9 +53,9 @@ func sqlValue(v sqlx.Value) any {
 	return v
 }
 
-// sqlQuery runs SQL for the admin panel and HTTP clients:
-// POST /v1/sql {"query": "SELECT ...", "args": [1, "x"]}. Several statements
-// separated by ; run in order; BEGIN ... COMMIT works within one request.
+// sqlQuery runs SQL for the admin panel and HTTP clients: POST /v1/sql {"query":
+// "SELECT ...", "args": [1, "x"]}. Several statements separated by ; run in
+// order; BEGIN ... COMMIT works within one request
 func (s *server) sqlQuery(w http.ResponseWriter, r *http.Request) {
 	var req sqlRequest
 	if err := readJSON(r, &req); err != nil {
@@ -94,7 +94,7 @@ func (s *server) sqlQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		code, state, msg := sqlx.ErrorCode(err)
-		// Statements before the failing one already ran; report them too.
+		// statements before the failing one already ran; report them too
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": msg, "code": code, "sqlstate": state, "results": out})
 		return
 	}

@@ -69,6 +69,9 @@ func (tx *Tx) Insert(coll string, doc Document) (string, error) {
 	if err != nil {
 		return "", wrap("insert", err)
 	}
+	if err := tx.reindex(coll, id, nil, out); err != nil {
+		return "", err
+	}
 	tx.ensureCollection(coll)
 	tx.st.Put(docKey(coll, id), b, tx.ttlFor(coll))
 	return id, nil
@@ -88,9 +91,24 @@ func (tx *Tx) Upsert(coll, id string, doc Document) error {
 	if err != nil {
 		return wrap("upsert", err)
 	}
+	if err := tx.reindex(coll, id, tx.indexedOld(coll, id), out); err != nil {
+		return err
+	}
 	tx.ensureCollection(coll)
 	tx.st.Put(docKey(coll, id), b, tx.ttlFor(coll))
 	return nil
+}
+
+// indexedOld returns the stored document when coll has indexes that need it
+func (tx *Tx) indexedOld(coll, id string) Document {
+	if len(tx.Indexes(coll)) == 0 {
+		return nil
+	}
+	d, err := tx.GetDoc(coll, id)
+	if err != nil {
+		return nil
+	}
+	return d
 }
 
 // GetDoc reads a document by _id inside the transaction.
@@ -112,6 +130,9 @@ func (tx *Tx) Replace(coll, id string, doc Document) error {
 	b, err := json.Marshal(out)
 	if err != nil {
 		return wrap("replace", err)
+	}
+	if err := tx.reindex(coll, id, tx.indexedOld(coll, id), out); err != nil {
+		return err
 	}
 	tx.st.Put(docKey(coll, id), b, tx.ttlFor(coll))
 	return nil
@@ -137,6 +158,9 @@ func (tx *Tx) Patch(coll, id string, fields Document) error {
 func (tx *Tx) DeleteDoc(coll, id string) error {
 	if _, ok := tx.st.Get(docKey(coll, id)); !ok {
 		return ErrNotFound
+	}
+	if err := tx.reindex(coll, id, tx.indexedOld(coll, id), nil); err != nil {
+		return err
 	}
 	tx.st.Delete(docKey(coll, id))
 	return nil
@@ -209,6 +233,7 @@ func (d *DB) DropCollection(coll string) error {
 		for _, k := range tx.st.ScanKeys(docPrefix(coll)) {
 			tx.st.Delete(k)
 		}
+		tx.dropIndexEntries(coll)
 		tx.st.Delete(catalogKey(coll))
 		return nil
 	})
@@ -236,35 +261,63 @@ func (d *DB) FindPage(coll string, filter Document, opts FindOptions) ([]Documen
 }
 
 // Find returns documents in coll that match filter. See Match for the
-// filter language. Without Sort, results are in _id order.
+// filter language. Without Sort, results are in _id order, or in index order
+// when an index answered the filter. It reads a snapshot, so it does not wait
+// for writers.
 func (d *DB) Find(coll string, filter Document, opts FindOptions) ([]Document, error) {
 	if err := validName(coll); err != nil {
 		return nil, err
 	}
-	var out []Document
-	var ferr error
-	err := d.eng.Scan(docPrefix(coll), func(_ string, v []byte) bool {
-		doc, err := decodeDoc(v)
-		if err != nil {
-			ferr = err
-			return false
-		}
-		ok, err := Match(doc, filter)
-		if err != nil {
-			ferr = err
-			return false
-		}
-		if ok {
-			out = append(out, doc)
-		}
-		// Only stop early when no sort is needed.
-		return opts.Sort != "" || opts.Limit == 0 || len(out) < opts.Skip+opts.Limit
-	})
-	if err == nil {
-		err = ferr
-	}
+	tx, err := d.BeginRead()
 	if err != nil {
 		return nil, err
+	}
+	defer tx.Rollback()
+	return tx.Find(coll, filter, opts)
+}
+
+// Find is DB.Find inside a transaction.
+func (tx *Tx) Find(coll string, filter Document, opts FindOptions) ([]Document, error) {
+	var out []Document
+	enough := func() bool { return opts.Sort == "" && opts.Limit > 0 && len(out) >= opts.Skip+opts.Limit }
+	if ids, ok, err := tx.planFind(coll, filter); err != nil {
+		return nil, err
+	} else if ok {
+		for _, id := range ids {
+			doc, err := tx.GetDoc(coll, id)
+			if err != nil {
+				continue // expired since it was indexed
+			}
+			m, err := Match(doc, filter)
+			if err != nil {
+				return nil, err
+			}
+			if m {
+				out = append(out, doc)
+				if enough() {
+					break
+				}
+			}
+		}
+	} else {
+		var ferr error
+		err := tx.ScanDocs(coll, func(_ string, doc Document) bool {
+			m, err := Match(doc, filter)
+			if err != nil {
+				ferr = err
+				return false
+			}
+			if m {
+				out = append(out, doc)
+			}
+			return !enough()
+		})
+		if err == nil {
+			err = ferr
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if opts.Sort != "" {
 		field, desc := strings.TrimPrefix(opts.Sort, "-"), strings.HasPrefix(opts.Sort, "-")
@@ -289,6 +342,118 @@ func (d *DB) Find(coll string, filter Document, opts FindOptions) ([]Document, e
 		out = out[:opts.Limit]
 	}
 	return out, nil
+}
+
+// planFind picks an index for filter and returns the candidate ids, or false
+// when no index helps
+func (tx *Tx) planFind(coll string, filter Document) ([]string, bool, error) {
+	list := tx.Indexes(coll)
+	if len(list) == 0 || len(filter) == 0 {
+		return nil, false, nil
+	}
+	fields := make([]string, 0, len(filter))
+	for f := range filter {
+		fields = append(fields, f)
+	}
+	sort.Strings(fields)
+	scalar := func(v any) bool {
+		switch v.(type) {
+		case map[string]any, []any:
+			return false
+		}
+		return true
+	}
+	type plan struct {
+		ix     Index
+		eq     []any
+		lo, hi *Bound
+		rank   int
+	}
+	var best *plan
+	for _, f := range fields {
+		ix, ok := FindIndex(list, f)
+		if !ok {
+			continue
+		}
+		p := &plan{ix: ix}
+		cond := filter[f]
+		ops, isOps := cond.(map[string]any)
+		if isOps && !hasOperators(ops) {
+			isOps = false
+		}
+		switch {
+		case !isOps:
+			if !scalar(cond) {
+				continue
+			}
+			p.eq, p.rank = []any{cond}, 3
+		case ops["$eq"] != nil && scalar(ops["$eq"]):
+			p.eq, p.rank = []any{ops["$eq"]}, 3
+		case ops["$in"] != nil:
+			arr, ok := ops["$in"].([]any)
+			if !ok || len(arr) == 0 || len(arr) > 1000 {
+				continue
+			}
+			for _, v := range arr {
+				if !scalar(v) {
+					arr = nil
+					break
+				}
+			}
+			if arr == nil {
+				continue
+			}
+			p.eq, p.rank = arr, 2
+		default:
+			for op, v := range ops {
+				if v == nil || !scalar(v) {
+					continue
+				}
+				switch op {
+				case "$gt":
+					p.lo = &Bound{v, false}
+				case "$gte":
+					p.lo = &Bound{v, true}
+				case "$lt":
+					p.hi = &Bound{v, false}
+				case "$lte":
+					p.hi = &Bound{v, true}
+				}
+			}
+			if p.lo == nil && p.hi == nil {
+				continue
+			}
+			if p.lo != nil && p.hi != nil && AppendIndexValue(nil, p.lo.Value)[0] != AppendIndexValue(nil, p.hi.Value)[0] {
+				continue
+			}
+			p.rank = 1
+		}
+		if best == nil || p.rank > best.rank || (p.rank == best.rank && p.ix.Unique && !best.ix.Unique) {
+			best = p
+		}
+	}
+	if best == nil {
+		return nil, false, nil
+	}
+	if best.rank == 1 {
+		ids, err := tx.IndexScan(coll, best.ix.Name, nil, best.lo, best.hi)
+		return ids, err == nil, err
+	}
+	var ids []string
+	seen := map[string]bool{}
+	for _, v := range best.eq {
+		got, err := tx.IndexScan(coll, best.ix.Name, []any{v}, nil, nil)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, id := range got {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, true, nil
 }
 
 // Match reports whether doc satisfies filter.
@@ -364,7 +529,7 @@ func applyOperator(op string, val any, present bool, arg any) (bool, error) {
 	return false, fmt.Errorf("db: unknown operator %q", op)
 }
 
-// ---- helpers -------------------------------------------------------------
+// helpers
 
 func idOf(doc Document) (string, error) {
 	v, ok := doc["_id"]
@@ -474,7 +639,7 @@ func comparable(a, b any) bool {
 }
 
 // compare orders values: nil < bool < number < string < other, with numbers
-// compared numerically regardless of Go type.
+// compared numerically regardless of Go type
 func compare(a, b any) int {
 	rank := func(v any) int {
 		switch v.(type) {
@@ -507,8 +672,8 @@ func compare(a, b any) int {
 		}
 		return 1
 	case 2:
-		// Compare whole numbers exactly, so large IDs such as Steam IDs
-		// (above 2^53) don't collapse into the same float.
+		// compare whole numbers exactly, so large IDs such as Steam IDs (above
+		// 2^53) don't collapse into the same float
 		if xi, ok := toInt(a); ok {
 			if yi, ok := toInt(b); ok {
 				switch {

@@ -43,7 +43,7 @@ func Parse(src string) ([]Stmt, int, error) {
 	return out, p.params, nil
 }
 
-// ---- token helpers ------------------------------------------------------------
+// token helpers
 
 func (p *parser) peek() token { return p.toks[p.i] }
 func (p *parser) peekAt(n int) token {
@@ -203,7 +203,7 @@ func (p *parser) skipToEnd() {
 	}
 }
 
-// ---- statements ----------------------------------------------------------------
+// statements
 
 func (p *parser) statement() (Stmt, error) {
 	t := p.peek()
@@ -759,9 +759,12 @@ func (p *parser) create() (Stmt, error) {
 		p.peek().is("VIEW") || p.peek().is("TRIGGER") || p.peek().is("PROCEDURE") || p.peek().is("FUNCTION") ||
 		p.peek().is("EVENT") || p.peek().is("USER") || p.peek().is("ALGORITHM") || p.peek().is("DEFINER"):
 		what := strings.ToUpper(p.peek().text)
-		if what == "INDEX" || what == "UNIQUE" || what == "FULLTEXT" || what == "SPATIAL" {
+		if what == "FULLTEXT" || what == "SPATIAL" {
 			p.skipToEnd()
 			return &Noop{What: "CREATE INDEX"}, nil
+		}
+		if what == "INDEX" || what == "UNIQUE" {
+			return p.createIndex()
 		}
 		return nil, p.errf("CREATE %s is not supported", what)
 	default:
@@ -852,14 +855,27 @@ func (p *parser) tableElement(t *Table) error {
 		t.Uniques = append(t.Uniques, cols)
 		p.skipIndexOptions()
 		return nil
-	case p.kw("KEY"), p.kw("INDEX"), p.kw("FULLTEXT"), p.kw("SPATIAL"):
+	case p.kw("FULLTEXT"), p.kw("SPATIAL"):
 		p.kw("KEY")
 		p.kw("INDEX")
 		if p.peek().kind != tOp {
 			p.next()
 		}
-		p.kw("USING", "BTREE")
 		p.skipParens()
+		p.skipIndexOptions()
+		return nil
+	case p.kw("KEY"), p.kw("INDEX"):
+		name := ""
+		if p.peek().kind != tOp && !p.peek().is("USING") {
+			name = p.next().text
+		}
+		p.kw("USING", "BTREE")
+		p.kw("USING", "HASH")
+		cols, err := p.identList()
+		if err != nil {
+			return err
+		}
+		t.addIndex(name, cols)
 		p.skipIndexOptions()
 		return nil
 	case p.kw("FOREIGN", "KEY"):
@@ -911,7 +927,8 @@ func (p *parser) skipIndexOptions() {
 	}
 }
 
-// columnDef parses: name TYPE[(n[,m])] [UNSIGNED] [NOT NULL] [DEFAULT x] [AUTO_INCREMENT] ...
+// columnDef parses: name TYPE[(n[,m])] [UNSIGNED] [NOT NULL] [DEFAULT x]
+// [AUTO_INCREMENT]
 func (p *parser) columnDef() (*Column, bool, bool, error) {
 	n, err := p.ident()
 	if err != nil {
@@ -1003,7 +1020,8 @@ func (p *parser) columnDef() (*Column, bool, bool, error) {
 	}
 }
 
-// defaultValue returns the DEFAULT literal as text: 'abc', 12, NULL, CURRENT_TIMESTAMP.
+// defaultValue returns the DEFAULT literal as text: 'abc', 12, NULL,
+// CURRENT_TIMESTAMP
 func (p *parser) defaultValue() (string, error) {
 	neg := p.op("-")
 	t := p.next()
@@ -1093,7 +1111,18 @@ func (p *parser) drop() (Stmt, error) {
 		n, err := p.ident()
 		return &DropDatabase{Name: n, IfExists: ifEx}, err
 	case p.kw("TABLE"), p.kw("TABLES"):
-	case p.kw("INDEX"), p.kw("VIEW"), p.kw("TRIGGER"), p.kw("PROCEDURE"), p.kw("FUNCTION"), p.kw("EVENT"):
+	case p.kw("INDEX"):
+		name, err := p.ident()
+		if err != nil {
+			return nil, err
+		}
+		if err := p.expectKw("ON"); err != nil {
+			return nil, err
+		}
+		tbl, err := p.tableName()
+		p.skipToEnd()
+		return &DropIndex{Name: name, Table: tbl}, err
+	case p.kw("VIEW"), p.kw("TRIGGER"), p.kw("PROCEDURE"), p.kw("FUNCTION"), p.kw("EVENT"):
 		p.skipToEnd()
 		return &Noop{What: "DROP"}, nil
 	default:
@@ -1163,7 +1192,18 @@ func (p *parser) alterAction() (AlterAction, error) {
 			}
 			cols, err := p.identList()
 			return AlterAction{Kind: "ADDUNIQUE", Keys: cols}, err
-		case p.kw("KEY"), p.kw("INDEX"), p.kw("FULLTEXT"), p.kw("SPATIAL"), p.kw("FOREIGN", "KEY"), p.kw("CHECK"):
+		case p.kw("KEY"), p.kw("INDEX"):
+			p.kw("IF", "NOT", "EXISTS")
+			name := ""
+			if p.peek().kind != tOp && !p.peek().is("USING") {
+				name = p.next().text
+			}
+			p.kw("USING", "BTREE")
+			p.kw("USING", "HASH")
+			cols, err := p.identList()
+			p.skipIndexOptions()
+			return AlterAction{Kind: "ADDINDEX", Name: name, Keys: cols}, err
+		case p.kw("FULLTEXT"), p.kw("SPATIAL"), p.kw("FOREIGN", "KEY"), p.kw("CHECK"):
 			p.skipAlterRest()
 			return AlterAction{Kind: "IGNORE"}, nil
 		}
@@ -1185,7 +1225,11 @@ func (p *parser) alterAction() (AlterAction, error) {
 		switch {
 		case p.kw("PRIMARY", "KEY"):
 			return AlterAction{Kind: "DROPPK"}, nil
-		case p.kw("KEY"), p.kw("INDEX"), p.kw("FOREIGN", "KEY"), p.kw("CONSTRAINT"), p.kw("CHECK"):
+		case p.kw("KEY"), p.kw("INDEX"):
+			p.kw("IF", "EXISTS")
+			n, err := p.ident()
+			return AlterAction{Kind: "DROPINDEX", Name: n}, err
+		case p.kw("FOREIGN", "KEY"), p.kw("CONSTRAINT"), p.kw("CHECK"):
 			p.skipAlterRest()
 			return AlterAction{Kind: "IGNORE"}, nil
 		}
@@ -1233,8 +1277,15 @@ func (p *parser) alterAction() (AlterAction, error) {
 			return AlterAction{Kind: "RENAMECOL", Name: old, Col: &Column{Name: nw}}, err
 		}
 		if p.kw("INDEX") || p.kw("KEY") {
-			p.skipAlterRest()
-			return AlterAction{Kind: "IGNORE"}, nil
+			old, err := p.ident()
+			if err != nil {
+				return a, err
+			}
+			if err := p.expectKw("TO"); err != nil {
+				return a, err
+			}
+			nw, err := p.ident()
+			return AlterAction{Kind: "RENAMEINDEX", Name: old, Col: &Column{Name: nw}}, err
 		}
 		p.kw("TO")
 		p.kw("AS")
@@ -1259,7 +1310,7 @@ func (p *parser) alterAction() (AlterAction, error) {
 		}
 		return a, p.errf("unsupported ALTER COLUMN")
 	default:
-		// ENGINE=, CONVERT TO CHARACTER SET, ORDER BY, COMMENT=, etc.
+		// ENGINE=, CONVERT TO CHARACTER SET, ORDER BY, COMMENT=, etc
 		p.skipAlterRest()
 		return AlterAction{Kind: "IGNORE"}, nil
 	}
@@ -1422,7 +1473,7 @@ func (p *parser) set() (Stmt, error) {
 	}
 }
 
-// ---- expressions ----------------------------------------------------------------
+// expressions
 
 func (p *parser) expr() (Expr, error) { return p.orExpr() }
 
@@ -1507,7 +1558,7 @@ func (p *parser) predicate() (Expr, error) {
 				if op == "!=" {
 					op = "<>"
 				}
-				// x = ANY (SELECT ...) is rare; not supported.
+				// x = ANY (SELECT ...) is rare; not supported
 				r, err := p.bitOr()
 				if err != nil {
 					return nil, err
@@ -2122,4 +2173,31 @@ func (p *parser) function() (Expr, error) {
 		}
 	}
 	return f, p.expectOp(")")
+}
+
+// createIndex parses CREATE [UNIQUE] INDEX name [USING BTREE] ON table (cols)
+func (p *parser) createIndex() (Stmt, error) {
+	ci := &CreateIndex{Unique: p.kw("UNIQUE")}
+	if err := p.expectKw("INDEX"); err != nil {
+		return nil, err
+	}
+	ci.IfNotExists = p.kw("IF", "NOT", "EXISTS")
+	n, err := p.ident()
+	if err != nil {
+		return nil, err
+	}
+	ci.Name = n
+	p.kw("USING", "BTREE")
+	p.kw("USING", "HASH")
+	if err := p.expectKw("ON"); err != nil {
+		return nil, err
+	}
+	if ci.Table, err = p.tableName(); err != nil {
+		return nil, err
+	}
+	if ci.Cols, err = p.identList(); err != nil {
+		return nil, err
+	}
+	p.skipToEnd()
+	return ci, nil
 }

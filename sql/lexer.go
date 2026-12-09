@@ -105,7 +105,7 @@ func lex(src string) ([]token, error) {
 			}
 			l.toks = append(l.toks, token{kind: tVar, text: strings.ToLower(name), pos: start})
 		case isWordStart(c):
-			// X'ABCD' hex string, b'0101' bit string
+			// x'ABCD' hex string, b'0101' bit string
 			if (c == 'x' || c == 'X' || c == 'b' || c == 'B') && l.pos+1 < len(l.src) && l.src[l.pos+1] == '\'' {
 				l.pos++
 				s, err := l.readString('\'')
@@ -166,7 +166,7 @@ func (l *lexer) skipSpace() {
 				l.pos += end + 1
 			}
 		case c == '/' && strings.HasPrefix(l.src[l.pos:], "/*"):
-			// /*! ... */ version comments hold real SQL in MySQL dumps: keep their body.
+			// /*! ... */ version comments hold real SQL in MySQL dumps: keep their body
 			if strings.HasPrefix(l.src[l.pos:], "/*!") {
 				l.pos += 3
 				for l.pos < len(l.src) && isDigit(l.src[l.pos]) {

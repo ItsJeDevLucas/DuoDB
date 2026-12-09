@@ -61,10 +61,10 @@ func Handler(api http.Handler, opts Options) http.Handler {
 	return p.secure(mux)
 }
 
-// secure adds browser hardening headers and requires the custom header on
-// every API call: a page on another site cannot send it without a CORS
-// preflight, which this server never approves. With the SameSite=Strict
-// cookie, that blocks cross-site requests.
+// secure adds browser hardening headers and requires the custom header on every
+// API call: a page on another site cannot send it without a CORS preflight,
+// which this server never approves. With the SameSite=Strict cookie, that blocks
+// cross-site requests
 func (p *panel) secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -91,7 +91,7 @@ func (p *panel) settings(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// authed reports whether r carries a live session, or no login is needed.
+// authed reports whether r carries a live session, or no login is needed
 func (p *panel) authed(r *http.Request) bool {
 	if p.opts.Token == "" {
 		return true
@@ -175,7 +175,7 @@ func (p *panel) logout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// proxy hands /server/v1/... to the API, in-process, with the token added.
+// proxy hands /server/v1/... to the API, in-process, with the token added
 func (p *panel) proxy(w http.ResponseWriter, r *http.Request) {
 	if !p.authed(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Your session ended. Log in again."})
